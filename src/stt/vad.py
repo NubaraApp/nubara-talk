@@ -33,10 +33,13 @@ FRAME_MS = FRAME / TARGET_SR * 1000
 TurnKind = Literal["partial", "final"]
 
 
-def _load_model() -> torch.nn.Module:
+def _load_model():
     from silero_vad import load_silero_vad
 
-    return load_silero_vad()
+    # ONNX, no TorchScript: torch 2.16 quitó `torch.jit.load` y el modelo JIT de silero
+    # dejó de cargar en Windows. ONNX no depende de la versión de torch y cuesta lo mismo
+    # (~0.08 ms por frame, un hilo).
+    return load_silero_vad(onnx=True)
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,7 +69,7 @@ class TurnDetector:
         self,
         track: Track,
         session_start: float,
-        model: torch.nn.Module | None = None,
+        model=None,
         threshold: float = 0.5,
         min_silence_ms: float = 800.0,
         min_speech_ms: float = 200.0,

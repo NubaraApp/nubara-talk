@@ -74,7 +74,7 @@ if __name__ == "__main__":
     assert sentencepiece.SentencePieceProcessor and transformers.AutoTokenizer
     assert sounddevice.InputStream
     with torch.inference_mode():
-        assert load_silero_vad()(torch.zeros(512), 16000).numel() == 1
+        assert load_silero_vad(onnx=True)(torch.zeros(512), 16000).numel() == 1
     asyncio.run(check_sidecar())
     asyncio.run(check_lan(Path(sys.argv[1])))
     print("Packaged audio libraries, Silero, desktop sidecar and LAN TLS passed.")
