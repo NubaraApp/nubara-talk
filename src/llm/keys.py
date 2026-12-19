@@ -27,7 +27,7 @@ _lock = threading.Lock()
 
 def _read() -> dict[str, str]:
     try:
-        raw = json.loads(STORE.read_text())
+        raw = json.loads(STORE.read_text(encoding="utf-8"))
     except FileNotFoundError:
         return {}
     except (OSError, json.JSONDecodeError):
@@ -41,7 +41,7 @@ def _write(data: dict[str, str]) -> None:
     # Se escribe al lado y se renombra: un corte a mitad de camino no deja el archivo
     # de claves truncado.
     tmp = STORE.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False))
+    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
     os.chmod(tmp, stat.S_IRUSR | stat.S_IWUSR)
     tmp.replace(STORE)
 

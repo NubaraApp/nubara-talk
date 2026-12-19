@@ -163,7 +163,7 @@ def load_catalog(path: Path | str = DEFAULT_PATH) -> tuple[tuple[CliSpec, ...], 
     path = Path(path)
     if not path.exists():
         return None
-    raw: dict[str, Any] = yaml.safe_load(path.read_text()) or {}
+    raw: dict[str, Any] = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     specs = parse_all(raw.get("modelos") or [])
     return specs, float(raw.get("timeout_s", 120))
 
@@ -234,7 +234,7 @@ def save_catalog(
         sort_keys=False,
     )
     tmp = path.with_suffix(".tmp")
-    tmp.write_text(f"{CABECERA}\n{cuerpo}")
+    tmp.write_text(f"{CABECERA}\n{cuerpo}", encoding="utf-8")
     tmp.replace(path)
 
 

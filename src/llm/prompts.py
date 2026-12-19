@@ -122,7 +122,7 @@ def load(path: Path | str = DEFAULT_CONFIG, catalog: Path | str | None = None) -
     if not path.exists():
         raise RuntimeError(f"No existe {path}. Es donde viven las plantillas de prompts.")
 
-    raw: dict[str, Any] = yaml.safe_load(path.read_text()) or {}
+    raw: dict[str, Any] = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
 
     prompts: dict[str, PromptTemplate] = {}
     for entry in raw.get("prompts") or []:
