@@ -75,6 +75,13 @@ if __name__ == "__main__":
     assert sounddevice.InputStream
     with torch.inference_mode():
         assert load_silero_vad(onnx=True)(torch.zeros(512), 16000).numel() == 1
+    # Screen sharing (ADR-052): grab the primary monitor and encode it as JPEG.
+    from src.screen.capture import encode
+    import mss
+
+    with mss.MSS() as screen:
+        shot = screen.grab(screen.monitors[1])
+    assert encode(shot.size, shot.bgra)[0][:2] == b"\xff\xd8"
     asyncio.run(check_sidecar())
     asyncio.run(check_lan(Path(sys.argv[1])))
-    print("Packaged audio libraries, Silero, desktop sidecar and LAN TLS passed.")
+    print("Packaged audio libraries, Silero, screen capture, desktop sidecar and LAN TLS passed.")

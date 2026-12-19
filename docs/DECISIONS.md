@@ -1074,3 +1074,34 @@ en `data/lan/viewer.json` dentro de esa carpeta. Sin él, la ventana muestra la 
 **Costo aceptado:** Linux no puede ser anfitrión hasta que exista captura del audio del
 sistema (PipeWire/PulseAudio). El AppImage depende de glibc 2.35+ (build en Ubuntu 22.04).
 
+---
+
+## ADR-052 — Compartir la pantalla del anfitrión con el visor: JPEG, no video
+
+**Decisión:** el anfitrión puede mandar su pantalla al visor LAN. Es opt-in: un botón
+"Compartir pantalla" que sólo aparece si el equipo comparte por LAN, y que hay que
+volver a prender en cada arranque. `src/screen/capture.py` captura el monitor principal
+con `mss`, lo reduce a 1600 px de lado mayor y lo codifica en JPEG calidad 70, dos veces
+por segundo, y sólo manda el frame si la imagen cambió (huella de una miniatura en
+grises), más un reenvío cada 10 s. Los frames viajan como mensajes binarios por el mismo
+WebSocket TLS del enlace; lo único binario del protocolo son esos JPEG.
+
+**Por qué no video:** el uso es seguir slides, documentos y código de la reunión. Un
+códec (H.264/WebRTC) pide encoder por plataforma, otra ruta de red y negociación, para
+mover imágenes que casi siempre están quietas. Con JPEG por cambio, una pantalla quieta
+no gasta nada y una slide nueva llega en menos de un segundo.
+
+**Visor lento:** cada visor tiene un solo lugar para el frame pendiente; el nuevo pisa al
+viejo. Una cola de JPEG crecería sin techo o, con techo, cortaría al visor por lento
+(como pasa con los eventos JSON). El último frame queda guardado para el visor que se
+conecta tarde.
+
+**Seguridad:** `screen_share` no está en `READ_ONLY`, así que un visor no puede prender
+la captura; sólo la ventana local del anfitrión. La ventana local no recibe los frames.
+En macOS se pregunta `CGPreflightScreenCaptureAccess` antes de capturar: sin permiso el
+sistema no falla, devuelve el fondo sin ventanas, y eso no se puede distinguir después.
+
+**Costo aceptado:** sólo el monitor principal. Sin cursor ni audio de la pantalla. En
+Linux no hay anfitrión todavía (ADR-051), así que tampoco se comparte desde ahí. Agrega
+`mss` y `Pillow` a las dependencias.
+

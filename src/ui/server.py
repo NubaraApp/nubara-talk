@@ -32,6 +32,7 @@ from src.llm import bridge, keys, models, providers
 from src.llm.paths import ensure_path
 from src.llm.prompts import Config as PromptConfig
 from src.llm.prompts import load as load_prompts
+from src.screen.capture import ScreenShare, screen_permission
 from src.store.db import (
     DEFAULT_DB_PATH,
     answers_for_session,
@@ -317,6 +318,11 @@ class Hub:
         self._clients: set[Client] = set()
         # Por qué no se pudo abrir el socket LAN del anfitrión, si falló. Ver ADR-049.
         self.lan_error = ""
+        # Si este equipo comparte por LAN (abrió el socket de pair.json). Compartir la
+        # pantalla sólo tiene sentido así. Ver ADR-052.
+        self.lan_host = False
+        self._screen: ScreenShare | None = None
+        self._screen_frame: bytes | None = None
         self._outbox: asyncio.Queue[tuple[str, str]] = asyncio.Queue()
         # Un solo pedido pesado por vez. Los mensajes se atienden en paralelo para que
         # "parar" no se quede esperando a un resumen, pero el LLM y la base siguen
@@ -373,6 +379,54 @@ class Hub:
                 except asyncio.QueueFull:
                     self._clients.discard(client)
                     asyncio.create_task(client.socket.close(1013, "Cliente lento"))
+
+    # ------------------------------------------------------------------ pantalla
+
+    @property
+    def screen_sharing(self) -> bool:
+        return self._screen is not None and self._screen.running
+
+    def set_screen_share(self, on: bool) -> None:
+        """Prende o apaga el envío de la pantalla a los visores. Bloquea: va en un hilo."""
+        if on and not self.screen_sharing:
+            if not self.lan_host:
+                raise RuntimeError(
+                    "Compartir la pantalla necesita el enlace LAN activo en este equipo (pair.json)."
+                )
+            if screen_permission() is False:
+                raise RuntimeError(
+                    "macOS no dio permiso para grabar la pantalla. Actívalo en Configuración "
+                    "del Sistema > Privacidad y seguridad > Grabación de pantalla y audio, "
+                    "y reinicia la app."
+                )
+            self._screen = ScreenShare(self._frame_from_thread, self._screen_failed)
+            self._screen.start()
+        elif not on and self._screen is not None:
+            self._screen.stop()
+            self._screen = None
+            self._screen_frame = None
+        self.emit("screen", sharing=self.screen_sharing)
+
+    def _frame_from_thread(self, jpeg: bytes) -> None:
+        if self._loop is not None:
+            self._loop.call_soon_threadsafe(self._push_frame, jpeg)
+
+    def _push_frame(self, jpeg: bytes) -> None:
+        if self._screen is None:
+            return  # llegó tarde, después de apagar
+        self._screen_frame = jpeg
+        for client in self._clients:
+            if client.remote:
+                client.offer_frame(jpeg)
+
+    def _screen_failed(self, message: str) -> None:
+        def failed() -> None:
+            self._screen = None
+            self._screen_frame = None
+            self.emit("screen", sharing=False, error=message)
+
+        if self._loop is not None:
+            self._loop.call_soon_threadsafe(failed)
 
     # ------------------------------------------------------------------ captura
 
@@ -1191,12 +1245,28 @@ class Client:
         self.remote = remote
         self._lock = asyncio.Lock()
         self.events: asyncio.Queue[str] = asyncio.Queue(maxsize=256)
+        # La pantalla no hace cola: si el visor va lento, el frame viejo se pisa con el
+        # nuevo. Una cola de JPEG crecería sin techo o cortaría al visor por lento.
+        self._frame: bytes | None = None
+        self._frame_ready = asyncio.Event()
 
     async def relay_events(self) -> None:
         while True:
             await self.send(await self.events.get())
 
-    async def send(self, message: str) -> None:
+    def offer_frame(self, jpeg: bytes) -> None:
+        self._frame = jpeg
+        self._frame_ready.set()
+
+    async def relay_frames(self) -> None:
+        while True:
+            await self._frame_ready.wait()
+            self._frame_ready.clear()
+            frame, self._frame = self._frame, None
+            if frame is not None:
+                await self.send(frame)
+
+    async def send(self, message: str | bytes) -> None:
         async with self._lock:
             await self.socket.send(message)
 
@@ -1204,7 +1274,7 @@ class Client:
 # Lo que se atiende al toque, sin hacer fila detrás de un pedido pesado. Son los
 # controles y las lecturas de la base: parar la captura no puede esperar a que termine
 # un resumen de varios minutos.
-LIVIANOS = {"start", "stop", "sessions", "transcript", "answers", "search"}
+LIVIANOS = {"start", "stop", "sessions", "transcript", "answers", "search", "screen_share"}
 
 
 async def handle(hub: Hub, socket: ServerConnection, token: str | None = None) -> None:
@@ -1222,6 +1292,7 @@ async def handle(hub: Hub, socket: ServerConnection, token: str | None = None) -
     client = Client(socket, remote)
     tasks: set[asyncio.Task[None]] = set()
     relay = None
+    frames = None
     try:
         if not remote:
             catalogo = await asyncio.to_thread(hub.prompt_catalog)
@@ -1233,8 +1304,13 @@ async def handle(hub: Hub, socket: ServerConnection, token: str | None = None) -
         await client.send(json.dumps({
             "type": "state", "snapshot": True, "running": hub._running or hub._stopping,
             "session_id": hub._session_id, "backend": engine.backend_name if engine else "",
+            "screen": hub.screen_sharing, "lan_host": hub.lan_host,
         }))
         relay = asyncio.create_task(client.relay_events())
+        if remote:
+            frames = asyncio.create_task(client.relay_frames())
+            if hub._screen_frame is not None:
+                client.offer_frame(hub._screen_frame)
 
         async for raw in socket:
             if remote:
@@ -1253,7 +1329,7 @@ async def handle(hub: Hub, socket: ServerConnection, token: str | None = None) -
             task.add_done_callback(tasks.discard)
     finally:
         hub._clients.discard(client)
-        pending = [*tasks, *([relay] if relay else [])]
+        pending = [*tasks, *(t for t in (relay, frames) if t)]
         for task in pending:
             task.cancel()
         await asyncio.gather(*pending, return_exceptions=True)
@@ -1294,6 +1370,11 @@ async def dispatch(hub: Hub, socket: Client, message: dict[str, Any]) -> None:
     if kind not in LIVIANOS and hub._work is not None:
         async with hub._work:
             return await dispatch_lento(hub, socket, message)
+
+    if kind == "screen_share":
+        # Sólo llega de la ventana local: el visor no puede pedirlo (READ_ONLY).
+        await asyncio.to_thread(hub.set_screen_share, bool(message.get("on")))
+        return
 
     if kind == "start":
         # Cargar modelos bloquea varios segundos: fuera del loop, o la UI se congela.
@@ -1400,6 +1481,7 @@ async def main_async(db: Path, config: Path | None, port: int, supervised: bool 
                     lambda s: handle(hub, s, pairing["token"]),
                     pairing["host"], pairing["port"], max_size=64 * 1024, **host_options(LAN_DIR),
                 ))
+                hub.lan_host = True
                 log.info("Compartiendo reuniones en %s", pairing["url"])
             except (OSError, ValueError, ssl.SSLError) as exc:
                 # Lo típico es que la IP del archivo ya no sea de esta máquina (DHCP).
@@ -1411,6 +1493,7 @@ async def main_async(db: Path, config: Path | None, port: int, supervised: bool 
         try:
             await stop.wait()
         finally:
+            await asyncio.to_thread(hub.set_screen_share, False)
             await asyncio.to_thread(hub.stop_capture)
             pump.cancel()
             await asyncio.gather(pump, return_exceptions=True)

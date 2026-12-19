@@ -268,6 +268,10 @@ Guía completa —requisitos, firewall, verificación, errores frecuentes y cóm
 el acceso— en [docs/SETUP_LAN.md](docs/SETUP_LAN.md). Cómo probarlo entre una Mac y
 un PC con Windows: [docs/TESTING_WINDOWS.md](docs/TESTING_WINDOWS.md#3-prueba-manual-mac--windows).
 
+El anfitrión también puede compartir su pantalla con el visor (una o dos imágenes por
+segundo, sólo cuando cambia): botón **Compartir pantalla**. Ver
+[docs/SETUP_LAN.md](docs/SETUP_LAN.md#compartir-la-pantalla).
+
 ¿Equipos en redes distintas? Instala Tailscale en los dos y usa la IP `100.x.y.z` del
 anfitrión, o pasa `tailscale` en lugar de la IP. Detalle en
 [docs/SETUP_LAN.md](docs/SETUP_LAN.md#enlace-por-tailscale). Linux funciona como visor

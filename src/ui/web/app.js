@@ -16,6 +16,7 @@ import { createModels } from "./components/models.js";
 import { createInstructions } from "./components/instructions.js";
 import { createSplitter } from "./components/splitter.js";
 import { createWorkspaceSections } from "./components/workspace-sections.js";
+import { createScreen } from "./components/screen.js";
 import { setDotState } from "./components/ui/status-dot.js";
 import { toast } from "./components/ui/toast.js";
 import { minutes } from "./lib/format.js";
@@ -66,6 +67,19 @@ const socket = createSocket({
     setDotState(el("status-dot"), null);
     el("status-text").textContent = "sin sidecar — reintentando…";
   },
+});
+
+const screen = createScreen({
+  shareButton: el("share-screen"),
+  viewButton: el("view-screen"),
+  panel: el("screen-panel"),
+  image: el("screen-img"),
+  empty: el("screen-empty"),
+  age: el("screen-age"),
+  sizeButton: el("screen-size"),
+  closeButton: el("screen-close"),
+  send: (message) => socket.send(message),
+  notify: (message) => toast(message),
 });
 
 const settings = createSettings({
@@ -245,12 +259,15 @@ socket
   .on("lan", (msg) => {
     state.lan = true;
     document.body.dataset.lan = "viewer";
+    screen.setViewer(true);
     if (!msg.connected) {
       setDotState(el("status-dot"), null);
       el("status-text").textContent = msg.message || "Conectando al anfitrión LAN…";
     }
   })
   .on("state", onState)
+  .on("screen", (msg) => screen.onScreen(msg))
+  .onBinary((blob) => screen.onFrame(blob))
   .on("answer_saved", (msg) => {
     if (state.lan && forCurrent(msg)) socket.send({ type: "answers", session_id: msg.session_id });
   })
@@ -344,6 +361,7 @@ function onState(msg) {
   state.running = msg.running;
   state.sessionId = msg.session_id;
   state.backend = msg.backend || state.backend;
+  screen.onState(msg);
   // La reunión que arranca es la que se pasa a ver, y con eso se limpia lo que hubiera
   // quedado de la anterior mientras se cargaban los modelos y se abría el micrófono.
   if (state.running) {

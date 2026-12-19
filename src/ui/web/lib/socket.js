@@ -5,6 +5,7 @@
  */
 export function createSocket({ port, url, onOpen, onClose, retryMs = 1500 }) {
   const handlers = new Map();
+  let binaryHandler = null;
   let socket = null;
 
   function connect() {
@@ -15,6 +16,8 @@ export function createSocket({ port, url, onOpen, onClose, retryMs = 1500 }) {
       setTimeout(connect, retryMs);
     };
     socket.onmessage = (event) => {
+      // Lo único binario son los frames de la pantalla del anfitrión (JPEG). Ver ADR-052.
+      if (typeof event.data !== "string") return void binaryHandler?.(event.data);
       const message = JSON.parse(event.data);
       handlers.get(message.type)?.(message);
     };
@@ -24,6 +27,10 @@ export function createSocket({ port, url, onOpen, onClose, retryMs = 1500 }) {
     connect,
     on(type, handler) {
       handlers.set(type, handler);
+      return this;
+    },
+    onBinary(handler) {
+      binaryHandler = handler;
       return this;
     },
     send(message) {

@@ -47,7 +47,7 @@ try {
     Copy-Item (Join-Path $redist.FullName '*.dll') $pythonRuntime
 
     $application = New-Item -ItemType Directory -Path (Join-Path $runtime 'src')
-    foreach ($item in @('__init__.py', 'audio', 'llm', 'store', 'stt', 'translate')) {
+    foreach ($item in @('__init__.py', 'audio', 'llm', 'screen', 'store', 'stt', 'translate')) {
         Copy-Item -Recurse (Join-Path $root "src/$item") $application.FullName
     }
     $ui = New-Item -ItemType Directory -Path (Join-Path $application.FullName 'ui')

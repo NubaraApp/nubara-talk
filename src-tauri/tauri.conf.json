@@ -17,7 +17,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; connect-src ws://127.0.0.1:8775; style-src 'self'; script-src 'self'"
+      "csp": "default-src 'self'; connect-src ws://127.0.0.1:8775; img-src 'self' blob:; style-src 'self'; script-src 'self'"
     }
   },
   "bundle": {

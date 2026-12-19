@@ -102,8 +102,26 @@
             title="Elige lo último que se dijo y pide una respuesta">Responder al último</button>
     <button id="summarize" class="btn" data-variant="ghost" data-only-meeting
             title="Manda la conversación entera al LLM y arma un resumen detallado. Para el final.">Resumen</button>
+    <button id="share-screen" class="btn hidden" data-variant="ghost" type="button" aria-pressed="false"
+            title="Manda tu pantalla al visor LAN, una o dos imágenes por segundo. Sólo la ve el equipo enlazado.">Compartir pantalla</button>
+    <button id="view-screen" class="btn hidden" data-variant="ghost" type="button"
+            title="Ver la pantalla que comparte el anfitrión">Pantalla del anfitrión</button>
     <button id="toggle" class="btn" data-variant="primary">Empezar</button>
   </header>
+
+  <section id="screen-panel" class="screen-panel hidden" data-size="small" aria-label="Pantalla del anfitrión">
+    <div class="screen-panel-bar">
+      <span>Pantalla del anfitrión</span>
+      <small id="screen-age"></small>
+      <span class="spacer"></span>
+      <button id="screen-size" class="btn" data-variant="ghost" data-size="sm" type="button">Ampliar</button>
+      <button id="screen-close" class="btn" data-variant="ghost" data-size="sm" type="button">Cerrar</button>
+    </div>
+    <div class="screen-stage">
+      <img id="screen-img" class="hidden" alt="Pantalla compartida por el anfitrión" />
+      <p id="screen-empty">El anfitrión no está compartiendo la pantalla.</p>
+    </div>
+  </section>
 
   <!-- Pantalla de entrada: lo primero que se ve al abrir la app son las reuniones que
        ya hay, no un lienzo vacío. Una reunión vieja se abre de un clic. -->

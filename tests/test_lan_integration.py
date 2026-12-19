@@ -296,7 +296,7 @@ def test_primer_mensaje_binario_se_rechaza(hub: Hub, pairing: dict) -> None:
     run(scenario())
 
 
-@pytest.mark.parametrize("kind", ["start", "stop", "ask", "resumen", "models", None])
+@pytest.mark.parametrize("kind", ["start", "stop", "ask", "resumen", "models", "screen_share", None])
 def test_anfitrion_corta_escrituras(hub: Hub, pairing: dict, kind: str | None) -> None:
     async def scenario() -> None:
         async with running_host(hub, pairing), direct(pairing, pairing["token"]) as ws:
@@ -326,6 +326,123 @@ def test_anfitrion_limita_tamano_de_mensaje(hub: Hub, pairing: dict) -> None:
             await closed_with(ws, 1009)
 
     run(scenario())
+
+
+# ------------------------------------------------------------------ pantalla (ADR-052)
+
+
+@pytest.fixture
+def fake_screen(monkeypatch: pytest.MonkeyPatch):
+    """La captura real queda fuera: cada frame es un color distinto, a 20 por segundo."""
+    from PIL import Image
+
+    from src.ui import server
+
+    colors = iter(range(10_000))
+
+    def grab():
+        value = next(colors) % 256
+        return (64, 36), Image.new("RGB", (64, 36), (value, 0, 0)).tobytes("raw", "BGRX")
+
+    real = server.ScreenShare
+    monkeypatch.setattr(server, "ScreenShare", lambda on_frame, on_error: real(on_frame, on_error, fps=20, grab=grab))
+    monkeypatch.setattr(server, "screen_permission", lambda: True)
+
+
+async def recv_frame(ws, timeout: float = TIMEOUT) -> bytes:
+    async with asyncio.timeout(timeout):
+        while True:
+            message = await ws.recv()
+            if isinstance(message, bytes):
+                return message
+
+
+async def recv_screen(ws, sharing: bool) -> dict:
+    async with asyncio.timeout(TIMEOUT):
+        while True:
+            message = await ws.recv()
+            if isinstance(message, str):
+                data = json.loads(message)
+                if data.get("type") == "screen" and data["sharing"] is sharing:
+                    return data
+
+
+@pytest.mark.usefixtures("fake_screen")
+def test_pantalla_llega_al_visor_por_el_puente(hub: Hub, pairing: dict) -> None:
+    async def scenario() -> None:
+        hub.lan_host = True
+        async with running_host(hub, pairing), viewer_window(pairing) as ws:
+            await recv_lan(ws, connected=True)
+            snapshot = await recv_type(ws, "state")
+            assert snapshot["screen"] is False
+
+            await asyncio.to_thread(hub.set_screen_share, True)
+            await recv_screen(ws, sharing=True)
+            first = await recv_frame(ws)
+            second = await recv_frame(ws)
+            assert first[:2] == second[:2] == b"\xff\xd8" and first != second
+
+            await asyncio.to_thread(hub.set_screen_share, False)
+            await recv_screen(ws, sharing=False)
+
+    run(scenario())
+
+
+@pytest.mark.usefixtures("fake_screen")
+def test_visor_que_entra_tarde_recibe_el_ultimo_frame(hub: Hub, pairing: dict) -> None:
+    async def scenario() -> None:
+        hub.lan_host = True
+        async with running_host(hub, pairing):
+            await asyncio.to_thread(hub.set_screen_share, True)
+            await asyncio.sleep(0.3)
+            # La imagen deja de cambiar: sin el último frame guardado, el visor nuevo
+            # vería negro hasta el próximo cambio.
+            await asyncio.to_thread(hub._screen.stop)
+            async with viewer_window(pairing) as ws:
+                await recv_lan(ws, connected=True)
+                snapshot = await recv_type(ws, "state")
+                assert snapshot["screen"] is False  # el hilo ya paró
+                assert (await recv_frame(ws))[:2] == b"\xff\xd8"
+
+    run(scenario())
+
+
+def test_ventana_local_no_recibe_frames(hub: Hub, pairing: dict) -> None:
+    from src.ui.server import Client
+
+    class Sock:
+        async def send(self, _message) -> None: ...
+
+    local, remote = Client(Sock(), remote=False), Client(Sock(), remote=True)
+
+    async def scenario() -> None:
+        hub.bind(asyncio.get_running_loop())
+        hub._clients |= {local, remote}
+        hub._screen = object()  # compartiendo
+        hub._push_frame(b"\xff\xd8uno")
+        hub._push_frame(b"\xff\xd8dos")
+        assert local._frame is None
+        # El visor lento se queda sólo con el último: no hay cola de JPEG.
+        assert remote._frame == b"\xff\xd8dos"
+        hub._screen = None
+
+    run(scenario())
+
+
+def test_compartir_pantalla_exige_enlace_activo(hub: Hub) -> None:
+    hub.lan_host = False
+    with pytest.raises(RuntimeError, match="enlace LAN activo"):
+        hub.set_screen_share(True)
+
+
+def test_compartir_pantalla_sin_permiso_de_macos(hub: Hub, monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.ui import server
+
+    monkeypatch.setattr(server, "screen_permission", lambda: False)
+    hub.lan_host = True
+    with pytest.raises(RuntimeError, match="Grabación de pantalla"):
+        hub.set_screen_share(True)
+    assert hub.screen_sharing is False
 
 
 # ------------------------------------------------------------------ arranque (main_async)

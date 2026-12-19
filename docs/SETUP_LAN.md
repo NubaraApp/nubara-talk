@@ -224,6 +224,27 @@ New-NetFirewallRule -DisplayName "Nubara Talk Tailscale" -Direction Inbound -Pro
 **ACL de Tailscale (opcional):** si compartís la tailnet con otras personas, limitá el
 puerto 8776 del anfitrión a tus equipos en las ACL de la consola de Tailscale.
 
+## Compartir la pantalla
+
+El anfitrión puede mandar su pantalla al visor: una o dos imágenes por segundo, sólo
+cuando cambia. Sirve para seguir slides, documentos o código; no es video.
+
+1. Con el enlace activo, el anfitrión muestra el botón **Compartir pantalla** arriba a
+   la derecha. Al apretarlo pasa a **Dejar de compartir**.
+2. En el visor aparece solo un panel flotante **Pantalla del anfitrión**. **Ampliar** lo
+   lleva casi a pantalla completa; **Cerrar** lo oculta y el botón **Pantalla del
+   anfitrión** de la barra lo vuelve a abrir.
+3. El indicador del panel dice "en vivo" o "hace N s". Con la pantalla quieta es normal
+   que suba hasta ~10 s: sólo se reenvía cuando cambia.
+
+**macOS:** la primera vez pide permiso de **Grabación de pantalla y audio** (el mismo del
+audio del sistema). Si lo negaste, actívalo en Configuración del Sistema > Privacidad y
+seguridad > Grabación de pantalla y audio y reinicia la app. Sin permiso, la app avisa en
+vez de mandar una pantalla vacía.
+
+Se comparte sólo el monitor principal. El visor no puede prender la captura: sólo el
+anfitrión. Al cerrar la app del anfitrión se deja de compartir.
+
 ## 9. Revocar o desactivar
 
 - **Echar a todos los visores:** regenerá el enlace (paso 4) y reiniciá el anfitrión.

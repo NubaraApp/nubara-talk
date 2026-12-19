@@ -22,7 +22,7 @@ from websockets.protocol import State
 
 LAN_DIR = Path("data/lan")
 READ_ONLY = ("sessions", "transcript", "answers", "search")
-SHARED_EVENTS = {"state", "segment", "translation", "language", "sessions", "answer_saved"}
+SHARED_EVENTS = {"state", "segment", "translation", "language", "sessions", "answer_saved", "screen"}
 LOCAL_ORIGINS = ["tauri://localhost", "http://tauri.localhost", "https://tauri.localhost", None]
 # Las IPs de Tailscale salen del espacio CGNAT, que Python no cuenta como privado. Sólo se
 # alcanzan desde la tailnet, así que valen igual que una IP de la LAN. Ver ADR-050.

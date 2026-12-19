@@ -20,3 +20,7 @@ sentencepiece>=0.2
 
 # F5 — UI. El sidecar habla con la ventana por un WebSocket en 127.0.0.1.
 websockets>=15
+
+# Compartir la pantalla con el visor LAN: captura y JPEG. Ver ADR-052.
+mss>=10
+Pillow>=10
