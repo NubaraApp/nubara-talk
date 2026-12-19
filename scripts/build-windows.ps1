@@ -51,7 +51,7 @@ try {
         Copy-Item -Recurse (Join-Path $root "src/$item") $application.FullName
     }
     $ui = New-Item -ItemType Directory -Path (Join-Path $application.FullName 'ui')
-    Copy-Item -Path src/ui/__init__.py, src/ui/server.py, src/ui/lan.py -Destination $ui.FullName
+    Copy-Item -Path src/ui/__init__.py, src/ui/server.py, src/ui/lan.py, src/ui/viewer.py -Destination $ui.FullName
     $config = New-Item -ItemType Directory -Path (Join-Path $runtime 'config')
     Copy-Item config/prompts.yaml $config.FullName
     Get-ChildItem $runtime -Directory -Filter '__pycache__' -Recurse | Remove-Item -Force -Recurse
