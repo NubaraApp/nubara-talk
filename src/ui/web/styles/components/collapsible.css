@@ -1,0 +1,20 @@
+/* Plegable: un `<details>` sin el triangulito del navegador y con un chevron propio que
+   gira. Lo usan las instrucciones y cada grupo de respuestas. */
+[data-collapsible] > summary { list-style: none; cursor: pointer; }
+[data-collapsible] > summary::-webkit-details-marker { display: none; }
+
+[data-collapsible][data-chevron] > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+[data-collapsible][data-chevron] > summary::before {
+  content: "›";
+  color: var(--muted-foreground);
+  font-size: 16px;
+  line-height: .5;
+  transition: transform .12s;
+}
+
+[data-collapsible][data-chevron][open] > summary::before { transform: rotate(90deg); }

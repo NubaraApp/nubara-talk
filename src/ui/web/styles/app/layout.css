@@ -1,0 +1,112 @@
+/* Armazón: barra de arriba, las dos columnas de la reunión y el separador que las mueve. */
+.topbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 62px;
+  padding: 10px 20px;
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--canvas) 90%, transparent);
+  backdrop-filter: blur(18px);
+  /* El backdrop-filter arma contexto de apilado: sin position y z-index propios, el menú
+     de ajustes se dibuja por debajo del lienzo de la reunión y no se ve. */
+  position: relative;
+  z-index: 30;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-right: 12px;
+  font-size: 16px;
+  font-weight: 650;
+  letter-spacing: -.045em;
+}
+
+.brand-mark {
+  display: grid;
+  place-items: center;
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  background: var(--primary);
+}
+
+.brand-mark::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border: 2px solid var(--primary-foreground);
+  border-radius: 50%;
+}
+
+.brand-suffix { color: var(--subtle-foreground); font-weight: 500; }
+
+.meeting-title {
+  max-width: 300px;
+  font-size: 13px;
+  font-weight: 550;
+}
+
+/* Dos columnas y un separador que el usuario arrastra; el ancho vive en --aside. */
+.workspace {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 7px var(--aside, 360px);
+}
+
+/* La zona para agarrar mide 7 px; la línea que se ve, 1. Un separador de 1 px de verdad
+   es una tortura de pescar con el mouse. */
+.splitter { position: relative; cursor: col-resize; }
+
+.splitter::after {
+  content: "";
+  position: absolute;
+  inset: 0 3px;
+  background: var(--border);
+  transition: background .15s;
+}
+
+.splitter:hover::after,
+.splitter[data-dragging]::after,
+.splitter:focus-visible::after { background: var(--primary); }
+
+.splitter:focus-visible { outline: none; }
+
+body[data-resizing] { cursor: col-resize; user-select: none; }
+body[data-resizing] iframe { pointer-events: none; }
+
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  padding: 17px 15px 30px;
+  overflow-y: auto;
+  background: var(--muted);
+}
+
+/* Vistas: el inicio y la reunión no conviven, y hay controles que sólo tienen sentido
+   con una reunión abierta. */
+body[data-view="home"] .workspace,
+body[data-view="home"] [data-only-meeting] { display: none; }
+
+body[data-view="meeting"] .home { display: none; }
+
+@media (max-width: 1000px) {
+  .workspace { grid-template-columns: 1fr; }
+  .splitter { display: none; }
+  .sidebar { border-top: 1px solid var(--border); }
+}
+
+@media (max-width: 680px) {
+  .topbar { padding-inline: 12px; }
+  .status,
+  .meeting-title { display: none; }
+}
+
+body[data-lan="viewer"] :is(#toggle, #summarize, #open-models, #composer, #instructions-card, #answers-empty) {
+  display: none;
+}

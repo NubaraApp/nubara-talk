@@ -1,982 +1,621 @@
-// Cara de nubara-talk. Toda la lógica vive en el sidecar de Python; esto pinta lo
-// que llega por el WebSocket y manda de vuelta lo que el usuario pide.
+/** Cara de nubara-talk.
+ *
+ * Toda la lógica vive en el sidecar de Python; este archivo sólo conecta piezas: recibe
+ * los mensajes del WebSocket, se los pasa al componente que corresponde y manda de
+ * vuelta lo que el usuario pide. Lo que sabe pintar algo vive en components/.
+ */
+import { el, h, render } from "./lib/dom.js";
+import { createSocket } from "./lib/socket.js";
+import { createTranscript } from "./components/transcript.js";
+import { createComposer } from "./components/composer.js";
+import { createAnswersPanel } from "./components/answers-panel.js";
+import { createMeetingsScreen } from "./components/meetings.js";
+import { createSearchPanel } from "./components/search-panel.js";
+import { createSettings } from "./components/settings.js";
+import { createModels } from "./components/models.js";
+import { createInstructions } from "./components/instructions.js";
+import { createSplitter } from "./components/splitter.js";
+import { createWorkspaceSections } from "./components/workspace-sections.js";
+import { setDotState } from "./components/ui/status-dot.js";
+import { toast } from "./components/ui/toast.js";
+import { minutes } from "./lib/format.js";
 
-const PORT = new URLSearchParams(location.search).get("port") || "8765";
+const PORT = new URLSearchParams(location.search).get("port") || "8775";
 const SPEAKER = { mic: "Yo", sys: "Ellos" };
-const MY_LANG = { es: "español", en: "inglés" };
 
-const el = (id) => document.getElementById(id);
-const stream = el("stream");
+/** Las que el usuario puede pedir por su cuenta: las que amplían algo ya contestado
+ *  cuelgan de una respuesta, las que esperan una pregunta escrita viven en el campo de
+ *  la barra, y los pasos internos de otra plantilla no se ofrecen nunca. */
+const pickable = (template) =>
+  !template.usa_respuesta && !template.usa_pregunta && !template.oculto;
 
-let socket = null;
-let running = false;
-let sessionId = null;
-let viewing = null; // sesión que se está mirando, si no es la que graba
-let templates = []; // plantillas de config/prompts.yaml, para los botones al vuelo
-let vista = "inicio"; // "inicio" (lista de reuniones) o "reunion"
-let sesiones = []; // último listado que mandó el sidecar, para pintar el inicio
-const selected = new Map(); // "track-index" -> {track, turn_index}
+/** Qué plantillas se ofrecen sobre una frase: las que se pueden pedir y no corren sobre
+ *  la reunión entera. Un resumen de toda la reunión colgado de una sola frase no querría
+ *  decir nada; ese va por el botón de arriba. */
+const perTurn = (template) => pickable(template) && template.alcance !== "sesion";
 
-// ---------------------------------------------------------------- conexión
-
-function connect() {
-  socket = new WebSocket(`ws://127.0.0.1:${PORT}`);
-
-  socket.onopen = () => {
-    el("dot").classList.add("on");
-    el("status").textContent = "listo";
-  };
-  socket.onclose = () => {
-    el("dot").classList.remove("on", "rec");
-    el("status").textContent = "sin sidecar — reintentando…";
-    setTimeout(connect, 1500);
-  };
-  socket.onmessage = (event) => handle(JSON.parse(event.data));
-}
-
-function send(message) {
-  if (socket && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
-}
-
-function handle(msg) {
-  switch (msg.type) {
-    case "state": return onState(msg);
-    case "status": return (el("status").textContent = msg.message);
-    case "segment": return onSegment(msg);
-    case "translation": return onTranslation(msg);
-    case "prompts": return onPrompts(msg);
-    case "answers": return onAnswers(msg);
-    case "sessions": return onSessions(msg.rows);
-    case "transcript": return onTranscript(msg);
-    case "search_result": return onResults(msg.rows);
-    case "answer_start": return onAnswerStart(msg);
-    case "answer_chunk": return onAnswerChunk(msg);
-    case "answer": return onAnswer(msg);
-    case "error": {
-      if (pendingCard) {
-        const group = pendingCard.closest(".grupo");
-        pendingCard.remove();
-        // Si la que falló era la primera del grupo, el grupo queda como un título sin
-        // nada debajo.
-        if (group && !group.querySelector(".answer")) group.remove();
-        pendingCard = null;
-        countAnswers();
-      }
-      resumirListo();
-      return toast(msg.message);
-    }
-  }
-}
-
-// ---------------------------------------------------------------- transcripción
-
-function key(track, index) { return `${track}-${index}`; }
-
-// Qué plantillas se ofrecen sobre una frase: las que no necesitan una respuesta previa
-// y las que no corren sobre la reunión entera. Un resumen de toda la reunión colgado de
-// una sola frase no querría decir nada; ese va por el botón de arriba.
-const perFrase = (t) => !t.usa_respuesta && t.alcance !== "sesion";
-
-function bubbleFor(track, index) {
-  const id = key(track, index);
-  let node = document.getElementById(id);
-  if (node) return node;
-
-  node = document.createElement("div");
-  node.id = id;
-  node.className = `bubble ${track}`;
-  node.innerHTML = `<div class="tools"></div>
-                    <div class="who"><b>${SPEAKER[track] || track}</b><span class="t"></span></div>
-                    <div class="text"></div><div class="trad"></div>`;
-  node.onclick = (event) => toggleSelect(node, track, index, event);
-  buildTools(node, track, index);
-  stream.appendChild(node);
-  el("empty").classList.add("hidden");
-  return node;
-}
-
-// Las acciones viven encima de cada frase y aparecen al pasar el mouse. Es donde está
-// mirando el usuario: obligarlo a ir hasta un panel lateral en medio de una reunión es
-// pedirle que deje de escuchar.
-function buildTools(node, track, index) {
-  const tools = node.querySelector(".tools");
-  tools.innerHTML = "";
-
-  const pick = document.createElement("button");
-  pick.className = "pick";
-  pick.textContent = "✓";
-  pick.title = "Sumar esta frase a la selección";
-  pick.onclick = (event) => { event.stopPropagation(); toggleSelect(node, track, index, event); };
-  tools.appendChild(pick);
-
-  if (templates.length) {
-    const sep = document.createElement("div");
-    sep.className = "sep";
-    tools.appendChild(sep);
-  }
-
-  for (const template of templates.filter(perFrase)) {
-    const button = document.createElement("button");
-    button.textContent = template.corto || template.nombre;
-    button.title = template.descripcion || "";
-    button.onclick = (event) => {
-      event.stopPropagation();
-      // Si la frase ya es parte de una selección, la acción va sobre toda la selección.
-      // Si no, va sobre esta sola, sin tocar lo que hubiera elegido antes.
-      const keys = selected.has(key(track, index))
-        ? [...selected.values()]
-        : [{ track, turn_index: index }];
-      askKeys(template.id, keys);
-    };
-    tools.appendChild(button);
-  }
-}
-
-function onSegment(msg) {
-  const node = bubbleFor(msg.track, msg.turn_index);
-  node.dataset.t = msg.t_start;
-  node.querySelector(".text").textContent = msg.text;
-  node.querySelector(".t").textContent = `${msg.t_start.toFixed(1)}s`;
-  node.classList.toggle("partial", !msg.final);
-  const pane = el("stream-pane");
-  const atBottom = pane.scrollHeight - pane.scrollTop - pane.clientHeight < 120;
-  if (atBottom) pane.scrollTop = pane.scrollHeight;
-}
-
-function onTranslation(msg) {
-  bubbleFor(msg.track, msg.turn_index).querySelector(".trad").textContent = msg.text;
-}
-
-function onTranscript(msg) {
-  viewing = msg.session_id;
-  clearStream();
-  setVista("reunion");
-  paintTitulo();
-  for (const row of msg.rows) {
-    const node = bubbleFor(row.track, row.turn_index);
-    node.dataset.t = row.t_start;
-    node.querySelector(".text").textContent = row.text;
-    node.querySelector(".t").textContent = `${row.t_start.toFixed(1)}s`;
-    node.querySelector(".trad").textContent = row.text_trad || "";
-    node.classList.toggle("partial", row.status !== "confirmed");
-  }
-}
-
-function clearStream() {
-  stream.innerHTML = "";
-  selected.clear();
-  lastClicked = null;
-  renderSelection();
-  el("empty").classList.toggle("hidden", false);
-}
-
-// ---------------------------------------------------------------- selección
-
-let lastClicked = null;
-
-function toggleSelect(node, track, index, event) {
-  // Shift extiende desde la última burbuja tocada: elegir un tramo de diálogo de a una
-  // es lo que uno hace más seguido, y de a un clic es tedioso en medio de una reunión.
-  if (event && event.shiftKey && lastClicked) {
-    const nodes = [...stream.children];
-    const from = nodes.indexOf(lastClicked);
-    const to = nodes.indexOf(node);
-    if (from !== -1 && to !== -1) {
-      for (const n of nodes.slice(Math.min(from, to), Math.max(from, to) + 1)) select(n, true);
-      lastClicked = node;
-      return renderSelection();
-    }
-  }
-  select(node, !selected.has(key(track, index)));
-  lastClicked = node;
-  renderSelection();
-}
-
-function select(node, on) {
-  const [track, index] = [node.className.includes("mic") ? "mic" : "sys", Number(node.id.split("-")[1])];
-  const id = key(track, index);
-  if (on) selected.set(id, { track, turn_index: index });
-  else selected.delete(id);
-  node.classList.toggle("sel", on);
-}
-
-function renderSelection() {
-  const n = selected.size;
-  el("actionbar").classList.toggle("hidden", n === 0);
-  if (!n) return;
-  el("selcount").textContent = `${n} frase${n > 1 ? "s" : ""}`;
-  const text = [...selected.keys()]
-    .map((id) => document.getElementById(id)?.querySelector(".text").textContent || "")
-    .join(" · ");
-  el("selpreview").textContent = text;
-  el("selpreview").title = text;
-}
-
-function clearSelection() {
-  for (const id of selected.keys()) document.getElementById(id)?.classList.remove("sel");
-  selected.clear();
-  lastClicked = null;
-  renderSelection();
-}
-
-el("clear").onclick = clearSelection;
-
-// La acción más común en una reunión es responder a lo último que se dijo. Un clic.
-el("reply-last").onclick = () => {
-  // Lo último es lo último, sin mirar la pista. Antes esto filtraba por `sys` ("ellos"),
-  // que suena bien pero falla en la práctica: el micrófono levanta también la voz de la
-  // sala, y si la pista de sistema está muda o atrasada, filtrar por `sys` termina
-  // contestando a una frase del principio de la reunión.
-  // Se compara por `t_start` y no por posición en el DOM: las burbujas se crean cuando
-  // llega su primer parcial, y dos pistas no siempre transcriben en el mismo orden.
-  const last = [...stream.children].reduce(
-    (best, node) =>
-      !best || Number(node.dataset.t || 0) >= Number(best.dataset.t || 0) ? node : best,
-    null,
-  );
-  if (!last) return toast("Todavía no se dijo nada.");
-  clearSelection();
-  select(last, true);
-  lastClicked = last;
-  renderSelection();
-  last.scrollIntoView({ block: "center" });
-  const first = el("prompts").querySelector("button");
-  if (first) first.click();
+const state = {
+  running: false,
+  lan: false,
+  sessionId: null,
+  viewing: null, // reunión que se está mirando, si no es la que graba
+  // Qué reunión está pintada ahora mismo en la pantalla de reunión. No siempre es la
+  // que graba ni la que se pidió: es la que se ve. Todo lo que llega se compara contra
+  // esta, y cambiarla limpia la pantalla. Ver `showMeeting`.
+  shown: null,
+  view: "home",
+  section: "conversations",
+  // Con qué motor graba, para poder repintar la barra sin esperar otro `state`.
+  backend: "",
+  // Lo que dice la barra mientras nadie habla, si el vigía avisó. Ver ADR-047.
+  silencio: "",
 };
 
-// El resumen es lo que se pide al final: manda la conversación entera, no la selección.
-el("resumir").onclick = () => {
-  const session = viewing || sessionId;
-  if (!session) return toast("No hay ninguna reunión abierta para resumir.");
-  el("resumir").disabled = true;
-  el("resumir").textContent = "Resumiendo…";
-  send({
-    type: "resumen",
-    session_id: session,
-    idioma: el("idioma").value,
-    propio: MY_LANG[el("lang-mic").value] || "español",
-    instrucciones: el("instrucciones").value,
-  });
-};
+// ---------------------------------------------------------------- componentes
 
-function resumirListo() {
-  el("resumir").disabled = false;
-  el("resumir").textContent = "Resumen";
-}
-
-document.addEventListener("keydown", (event) => {
-  if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
-    el("prompts").querySelector("button")?.click();
-  }
-  if (event.key === "Escape") clearSelection();
+const socket = createSocket({
+  port: PORT,
+  onOpen: () => {
+    setDotState(el("status-dot"), "online");
+    el("status-text").textContent = "listo";
+  },
+  onClose: () => {
+    // Lo que estaba en cola o escribiéndose se perdió con la conexión: no va a volver.
+    answers.dropPending();
+    summarizeDone();
+    setDotState(el("status-dot"), null);
+    el("status-text").textContent = "sin sidecar — reintentando…";
+  },
 });
 
-// ---------------------------------------------------------------- prompts
+const settings = createSettings({
+  menu: el("settings"),
+  langPreset: el("lang-preset"),
+  langPair: el("lang-pair"),
+  langMic: el("lang-mic"),
+  langSys: el("lang-sys"),
+  langDetected: el("lang-detected"),
+  translate: el("translate"),
+  autoExpand: el("auto-expand"),
+  autoSummary: el("auto-summary"),
+  inactivity: el("inactivity"),
+  theme: el("theme"),
+});
 
-function onPrompts(msg) {
-  templates = msg.templates;
-  const box = el("prompts");
-  box.innerHTML = "";
-  for (const t of msg.templates.filter(perFrase)) {
-    const button = document.createElement("button");
-    button.textContent = t.nombre;
-    button.title = t.descripcion || "";
-    button.onclick = () => ask(t.id);
-    box.appendChild(button);
-  }
-  // Las plantillas llegan al conectar, que puede ser después de pintar burbujas.
-  for (const node of stream.children) {
-    buildTools(node, node.classList.contains("mic") ? "mic" : "sys", Number(node.id.split("-")[1]));
-  }
+// Qué modelo contesta. Vive aparte del resto de los ajustes porque es lo único que
+// puede dejar la app sin poder contestar nada, y desde acá se arregla. Ver ADR-044.
+const modelos = createModels({
+  dialog: el("models-dialog"),
+  body: el("models-body"),
+  send: (message) => socket.send(message),
+});
 
-  const cli = el("cli");
-  cli.innerHTML = "";
-  for (const c of msg.clis) {
-    const option = document.createElement("option");
-    option.value = c.id;
-    // Que se vea antes de mandar nada si el texto sale de la máquina.
-    option.textContent = `${c.id} · ${c.local ? "local" : "remota"}${c.installed ? "" : " (no instalada)"}`;
-    option.disabled = !c.installed;
-    cli.appendChild(option);
-  }
-  const firstUsable = msg.clis.find((c) => c.installed);
-  if (firstUsable) cli.value = firstUsable.id;
+const instructions = createInstructions({
+  box: el("instructions"),
+  card: el("instructions-card"),
+  counter: el("instructions-counter"),
+});
+
+const transcript = createTranscript({
+  container: el("transcript"),
+  pane: el("transcript-pane"),
+  emptyState: el("empty"),
+  speakers: SPEAKER,
+  onSelectionChange: (selection) => composer.setSelection(selection),
+  onAsk: askKeys,
+});
+
+const composer = createComposer({
+  root: el("composer"),
+  chips: el("prompts"),
+  recipes: el("recipes"),
+  recipesList: el("recipes-list"),
+  input: el("ask"),
+  send: el("send"),
+  selectionChip: el("selection-chip"),
+  cli: el("cli"),
+  idioma: el("answer-lang"),
+  onAsk: (template) => askSelection(template),
+  onQuestion: askQuestion,
+  onSummarize: () => summarize(),
+  onClear: () => transcript.clearSelection(),
+});
+
+const answers = createAnswersPanel({
+  container: el("answers"),
+  counter: el("answers-count"),
+  filters: el("answers-filters"),
+  emptyHint: el("answers-empty"),
+  onAsk: askKeys,
+});
+
+const meetings = createMeetingsScreen({
+  list: el("meeting-list"),
+  empty: el("home-empty"),
+  query: el("home-query"),
+  liveBanner: el("live-banner"),
+  liveText: el("live-text"),
+  onOpen: openSession,
+  getState: () => state,
+});
+
+const search = createSearchPanel({
+  input: el("search"),
+  results: el("search-results"),
+  onlySession: el("only-session"),
+  speakers: SPEAKER,
+  onSearch: (q, onlySession) =>
+    socket.send({ type: "search", q, session_id: onlySession ? currentSession() : null }),
+  // Abrir desde la búsqueda es abrir una reunión: mismo camino que desde el listado.
+  onOpen: openSession,
+});
+
+createSplitter(el("splitter"));
+
+createWorkspaceSections({
+  projects: el("project-list"),
+  notes: el("note-list"),
+  team: el("team-list"),
+  archive: el("archive-list"),
+});
+
+// ---------------------------------------------------------------- preguntas al LLM
+
+const currentSession = () => state.viewing || state.sessionId;
+const myLang = () => settings.myLanguage();
+
+/** Si lo que llega es de la reunión que está pintada. Un resumen tarda minutos y sigue
+ *  escribiéndose aunque mientras tanto se arranque otra reunión: sin esto su tarjeta
+ *  aparecía dentro de la nueva, que todavía no tiene nada.
+ *
+ *  Se compara contra `shown` y no contra la reunión abierta porque entre pedir una
+ *  reunión y tenerla en pantalla pasan segundos: arrancar la captura carga modelos y
+ *  abre el micrófono. En ese hueco lo que llegaba de la anterior se pintaba encima.
+ *  Sin `session_id` viaja lo que no es de ninguna reunión —el estado, los avisos—, y eso
+ *  pasa siempre. */
+const forCurrent = (msg) => !msg.session_id || msg.session_id === state.shown;
+
+function askSelection(template) {
+  const { keys } = transcript.selection();
+  if (!keys.length) return toast("Elegí al menos una frase.");
+  askKeys(template, keys);
 }
 
-function ask(template) {
-  if (!selected.size) return toast("Elegí al menos una frase.");
-  askKeys(template, [...selected.values()]);
+/** La pregunta escrita a mano. Sin frases elegidas va sobre la reunión: es lo que
+ *  espera quien escribe en una barra que dice "preguntá lo que quieras". */
+function askQuestion(pregunta) {
+  const template = [...templatesById.values()].find((entry) => entry.usa_pregunta);
+  if (!template) return toast("No hay ninguna plantilla que reciba preguntas.");
+  if (!currentSession()) return toast("Abrí una reunión antes de preguntar.");
+  askKeys(template.id, transcript.selection().keys, { pregunta });
 }
+
+/** Cada pedido al LLM lleva un `req` propio, y el sidecar lo devuelve en todo lo que
+ *  manda sobre él: es como se sabe de qué tarjeta es cada cosa cuando hay varios en fila. */
+let lastReq = 0;
+const nextReq = () => `${Date.now().toString(36)}-${++lastReq}`;
 
 function askKeys(template, keys, extra = {}) {
-  if (!keys.length) return toast("Elegí al menos una frase.");
-  send({
+  // Una pregunta escrita se puede mandar sin selección; una receta, no: sin frases no
+  // se sabe sobre qué correría.
+  if (!keys.length && !extra.pregunta) return toast("Elegí al menos una frase.");
+  const req = nextReq();
+  // La tarjeta aparece al pedirla y no cuando el sidecar empieza a escribirla: si está
+  // contestando otra, la nueva podía tardar y parecía que no se había pedido nada.
+  answers.queue({
+    req,
+    template,
+    parent_id: extra.parent_id || null,
+    pregunta: extra.pregunta || "",
+    fragmento: transcript.textOf(keys),
+    keys,
+  });
+  // Lo elegido ya viajó: se suelta enseguida para poder elegir otra cosa y pedir de
+  // nuevo mientras esta se escribe. La ampliación no lo toca: sale sola, y lo que el
+  // usuario esté eligiendo en ese momento es suyo.
+  if (!extra.respuesta) {
+    transcript.clearSelection();
+    window.getSelection()?.removeAllRanges();
+  }
+  socket.send({
     type: "ask",
+    req,
     template,
     // Ampliar trae su propia CLI desde la plantilla; el desplegable sólo manda cuando
     // el usuario lo tocó a mano.
-    cli: extra.respuesta ? null : el("cli").value || null,
-    idioma: el("idioma").value,
+    cli: extra.respuesta ? null : composer.cli(),
+    idioma: composer.idioma(),
     // En qué idioma leo yo. Es lo que usan traducir, explicar y resumir.
-    propio: MY_LANG[el("lang-mic").value] || "español",
-    session_id: viewing || sessionId,
-    instrucciones: el("instrucciones").value,
+    propio: myLang(),
+    session_id: currentSession(),
+    instrucciones: instructions.value(),
     keys,
     ...extra,
   });
 }
 
-// ---------------------------------------------------------------- respuestas
+/** La ampliación de una respuesta, si su plantilla tiene una. */
+const expansionOf = (templateId) => templatesById.get(templateId)?.ampliar_con || null;
 
-let pendingCard = null;
+let templatesById = new Map();
 
-/** Pinta el texto de una respuesta con el poco markdown que los modelos usan.
- *
- * No es un renderizador de markdown: es negrita, código y viñetas, que es lo que
- * aparece. Todo pasa antes por `escapeHtml`, así que el texto del modelo nunca llega
- * al DOM como etiquetas.
- */
-function renderAnswerText(node, text) {
-  node.innerHTML = "";
-  const lines = text.split("\n");
-  let list = null;
+// ---------------------------------------------------------------- mensajes del sidecar
 
-  const inline = (line) =>
-    escapeHtml(line)
-      .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
-      .replace(/`([^`]+)`/g, "<code>$1</code>");
-
-  for (const raw of lines) {
-    const line = raw.trimEnd();
-    const bullet = line.match(/^\s*[*-]\s+(.*)$/);
-    if (bullet) {
-      if (!list) {
-        list = document.createElement("ul");
-        node.appendChild(list);
-      }
-      const item = document.createElement("li");
-      item.innerHTML = inline(bullet[1]);
-      list.appendChild(item);
-      continue;
+socket
+  .on("lan", (msg) => {
+    state.lan = true;
+    document.body.dataset.lan = "viewer";
+    if (!msg.connected) {
+      setDotState(el("status-dot"), null);
+      el("status-text").textContent = msg.message || "Conectando al anfitrión LAN…";
     }
-    list = null;
-    if (!line.trim()) continue;
-    // Un renglón que es todo negrita es un título de sección, no un párrafo en negrita.
-    // El resumen viene con seis de estos y sin separarlos se lee como un bloque solo.
-    const head = line.trim().match(/^\*\*(.+?)\*\*:?$/);
-    if (head) {
-      const title = document.createElement("h4");
-      title.textContent = head[1];
-      node.appendChild(title);
-      continue;
+  })
+  .on("state", onState)
+  .on("answer_saved", (msg) => {
+    if (state.lan && forCurrent(msg)) socket.send({ type: "answers", session_id: msg.session_id });
+  })
+  .on("status", (msg) => {
+    if (forCurrent(msg)) el("status-text").textContent = msg.message;
+  })
+  .on("segment", (msg) => forCurrent(msg) && transcript.upsert(msg))
+  .on("translation", (msg) => forCurrent(msg) && transcript.setTranslation(msg))
+  .on("prompts", onPrompts)
+  // El motor fijó el idioma de una pista que estaba en detectar.
+  .on("language", (msg) => settings.setDetected(msg.track, msg.lang))
+  .on("answers", (msg) => forCurrent(msg) && answers.load(msg.rows))
+  .on("sessions", (msg) => {
+    meetings.setSessions(msg.rows);
+    paintTitle();
+  })
+  .on("transcript", (msg) => {
+    // La reunión que graba no cuenta como "otra que se está mirando": si quedara en
+    // `viewing`, lo que se diga a partir de ahora llegaría marcado como ajeno y no se
+    // pintaría. Volver a ella es recargarla, no dejar de seguirla.
+    state.viewing = state.running && msg.session_id === state.sessionId ? null : msg.session_id;
+    // Antes que cargar nada: si esta transcripción no es la que está pintada —se pidió
+    // una reunión y mientras tanto arrancó otra—, lo de la otra se va ahora.
+    showMeeting(msg.session_id);
+    transcript.load(msg.rows);
+    setView("meeting");
+    paintTitle();
+  })
+  .on("search_result", (msg) => search.show(msg.rows))
+  .on("answer_start", (msg) => forCurrent(msg) && answers.start(msg))
+  .on("answer_chunk", (msg) => forCurrent(msg) && answers.chunk(msg))
+  .on("answer", onAnswer)
+  .on("aviso", (msg) => toast(msg.message))
+  .on("escuchando", onEscuchando)
+  .on("inactividad", onInactividad)
+  .on("modelos", (msg) => modelos.setCatalog(msg))
+  .on("modelo_progreso", (msg) => modelos.progress(msg))
+  .on("modelo_prueba", (msg) => modelos.testResult(msg))
+  .on("modelos_disponibles", (msg) => modelos.availableModels(msg))
+  .on("modelo_cargado", (msg) => modelos.loaded(msg))
+  .on("error", (msg) => {
+    // Sólo se va la tarjeta del pedido que falló: un error de otra cosa —bajar un
+    // modelo, buscar— no tiene por qué llevarse lo que se está escribiendo.
+    if (msg.req) answers.dropPending(msg.req);
+    if (!msg.req || msg.req === summarizeReq) summarizeDone();
+    // Si el error llegó mientras arrancaba la reunión, la barra sigue diciendo
+    // "arrancando…" y parece colgada. El estado real lo sabe `state`. Un audio trabado
+    // no se arregla desde acá, así que queda escrito aunque el toast se vaya.
+    if (!state.running) {
+      el("status-text").textContent =
+        msg.code === "audio_trabado" ? "audio trabado — reiniciá la app" : "listo";
     }
-    const paragraph = document.createElement("p");
-    paragraph.innerHTML = inline(line);
-    node.appendChild(paragraph);
-  }
-}
-
-function templateName(id) {
-  const found = templates.find((t) => t.id === id);
-  return found ? found.corto || found.nombre : id;
-}
-
-function metaHtml(data) {
-  const who = data.local
-    ? `${data.cli} · local`
-    : `<span class="remote">${data.cli} · remota</span>`;
-  // La hora la muestra el encabezado del grupo; repetirla en cada tarjeta es ruido.
-  // Acá sólo interesa lo que cambia entre una respuesta y otra: cuánto tardó.
-  const when = data.elapsed !== undefined
-    ? ` · ${data.elapsed.toFixed(1)}s`
-    : data.created_at
-      ? ""
-      : " · escribiendo…";
-  const lang = data.idioma || data.lang || "";
-  return `<span class="tpl">${templateName(data.template)}</span>
-          <span>${who}${lang ? ` · en ${lang}` : ""}${when}</span>`;
-}
-
-function whenLabel(data) {
-  if (!data.created_at) return "recién";
-  return new Date(data.created_at * 1000).toLocaleTimeString("es", {
-    hour: "2-digit",
-    minute: "2-digit",
+    toast(msg.message);
+    // Sin ningún modelo listo no alcanza con avisar: el panel es donde se baja el que
+    // falta, se prende el servidor o se conecta otro. Se abre solo.
+    if (msg.code === "sin_modelo" || msg.code === "sin_clave") modelos.open();
   });
-}
 
-/** Numera los grupos. El de arriba es el número más alto: así se los nombra sin dudas. */
-function numberGroups() {
-  const groups = [...el("answers").children];
-  groups.forEach((group, i) => {
-    group.querySelector(".n").textContent = `#${groups.length - i}`;
-  });
-}
-
-/** Devuelve el grupo al que pertenece una respuesta, creándolo si es la primera.
- *
- * Un grupo es una pregunta: la respuesta corta y su ampliación. Sin agrupar, el panel
- * es una pila de tarjetas parecidas donde no se ve dónde termina una y empieza la otra,
- * que es justo lo que se necesita ver cuando se piden varias seguidas en una reunión.
- */
-function groupFor(data) {
-  const box = el("answers");
-  const root = data.parent_id ? String(data.parent_id) : String(data.id || "");
-  if (root) {
-    const found = box.querySelector(`.grupo[data-root="${root}"]`);
-    if (found) return found;
-  }
-
-  const group = document.createElement("details");
-  group.className = "grupo";
-  group.dataset.root = root;
-  group.innerHTML = `<summary><span class="n"></span><span class="frase"></span>
-                     <span class="cuando"></span></summary>
-                     <div class="cards"></div>`;
-  setGroupHead(group, data);
-
-  // Sólo queda abierto el grupo de arriba. Con todos abiertos el panel vuelve a ser un
-  // muro de texto; plegados, la lista de preguntas entra entera de un vistazo.
-  for (const other of box.children) other.open = false;
-  group.open = true;
-  box.prepend(group);
-  box.scrollTop = 0;
-  numberGroups();
-  return group;
-}
-
-function setGroupHead(group, data) {
-  const frase = group.querySelector(".frase");
-  frase.textContent = data.fragmento || "sin fragmento";
-  frase.title = data.fragmento || "";
-  group.querySelector(".cuando").textContent = whenLabel(data);
-}
-
-/** Crea la tarjeta de una respuesta dentro de su grupo, con el grupo nuevo arriba. */
-function answerCard(data) {
-  const group = groupFor(data);
-  const card = document.createElement("div");
-  card.className = "answer fresh";
-  card.innerHTML = `<div class="meta"></div><div class="body"></div><div class="acciones"></div>`;
-  card.querySelector(".meta").innerHTML = metaHtml(data);
-  renderAnswerText(card.querySelector(".body"), data.text || "");
-  card.dataset.turnos = data.turnos || JSON.stringify(data.keys || []);
-  card.dataset.id = data.id || "";
-  card.dataset.parent = data.parent_id || "";
-  card.dataset.template = data.template || "";
-
-  // Dentro del grupo manda el orden de lectura: primero la corta, debajo la ampliación.
-  group.querySelector(".cards").appendChild(card);
-  return card;
-}
-
-/** Los botones que amplían: sólo tienen sentido con una respuesta ya escrita. */
-function fillActions(card) {
-  const box = card.querySelector(".acciones");
-  box.innerHTML = "";
-  // Ampliar tiene sentido sobre una respuesta a un par de frases. Sobre el resumen de la
-  // reunión entera no: pediría desarrollar una respuesta a una reunión completa.
-  const suyo = templates.find((t) => t.id === card.dataset.template);
-  const sesion = suyo && suyo.alcance === "sesion";
-  const ampliables = sesion ? [] : templates.filter((t) => t.usa_respuesta);
-  for (const template of ampliables) {
-    const button = document.createElement("button");
-    button.textContent = template.corto || template.nombre;
-    button.title = template.descripcion || "";
-    button.onclick = () => {
-      let keys = [];
-      try {
-        keys = JSON.parse(card.dataset.turnos || "[]");
-      } catch (error) {
-        keys = [];
-      }
-      if (!keys.length) return toast("Esa respuesta no guardó a qué frases contestaba.");
-      askKeys(template.id, keys, {
-        respuesta: card.querySelector(".body").textContent,
-        parent_id: Number(card.dataset.id) || null,
-      });
-    };
-    box.appendChild(button);
-  }
-
-  const copiar = document.createElement("button");
-  copiar.textContent = "Copiar";
-  copiar.title = "Copia el texto al portapapeles";
-  copiar.onclick = () => {
-    navigator.clipboard
-      .writeText(card.querySelector(".body").textContent)
-      .then(() => toast("Copiado.", true))
-      .catch(() => toast("El portapapeles no dejó copiar."));
-  };
-  box.appendChild(copiar);
-}
-
-function onAnswerStart(msg) {
-  for (const card of el("answers").querySelectorAll(".answer")) card.classList.remove("fresh");
-  pendingCard = answerCard(msg);
-  pendingCard.classList.add("pending");
-  pendingCard.querySelector(".body").textContent = "pensando…";
-  pendingCard.dataset.streaming = "";
-}
-
-function onAnswerChunk(msg) {
-  if (!pendingCard) return;
-  const body = pendingCard.querySelector(".body");
-  if (pendingCard.dataset.streaming === "") {
-    body.textContent = "";
-    pendingCard.dataset.streaming = "1";
-  }
-  body.textContent += msg.text;
-}
-
-function expansionOf(templateId) {
-  const found = templates.find((t) => t.id === templateId);
-  return found && found.ampliar_con ? found.ampliar_con : null;
+function onPrompts(msg) {
+  templatesById = new Map(msg.templates.map((template) => [template.id, template]));
+  const forTurns = msg.templates.filter(perTurn);
+  transcript.setTemplates(forTurns);
+  composer.setTemplates(forTurns);
+  composer.setRecipes(msg.templates.filter(pickable));
+  composer.setClis(msg.clis);
+  answers.setTemplates(msg.templates);
 }
 
 function onAnswer(msg) {
-  const card = pendingCard || answerCard(msg);
-  card.classList.remove("pending");
-  card.querySelector(".meta").innerHTML = metaHtml(msg);
-  // Mientras llega, el texto se pinta crudo; al terminar se rearma con formato.
-  renderAnswerText(card.querySelector(".body"), msg.text);
-  card.dataset.turnos = msg.turnos || JSON.stringify(msg.keys || []);
-  card.dataset.id = msg.id || "";
-  card.dataset.template = msg.template || "";
-  // El grupo nace sin id: `answer_start` todavía no lo sabe, se asigna al guardar.
-  // Sin esto la ampliación no encontraría a su grupo y se abriría uno aparte.
-  const group = card.closest(".grupo");
-  if (group && !group.dataset.root) {
-    group.dataset.root = msg.id || "";
-    setGroupHead(group, msg);
-  }
-  fillActions(card);
-  pendingCard = null;
-  resumirListo();
-  countAnswers();
+  // Un resumen que terminó después de que se abrió otra reunión ya está guardado en la
+  // suya: vuelve al abrirla, y acá no pinta nada.
+  if (!forCurrent(msg)) return summarizeDone(msg.session_id);
+  const card = answers.finish(msg);
+  summarizeDone(msg.session_id);
 
   // La ampliación arranca sola apenas está la corta. No se lanzan las dos a la vez a
-  // propósito: ollama atiende una generación por vez, así que pedir la larga en
-  // paralelo retrasaría justo la que se quiere leer ya. Y la larga necesita la corta
-  // como entrada. Mientras se lee la de arriba, la de abajo se está escribiendo.
+  // propósito: ollama atiende una generación por vez, así que pedir la larga en paralelo
+  // retrasaría justo la que se quiere leer ya. Y la larga necesita la corta como entrada.
+  // Mientras se lee la de arriba, la de abajo se está escribiendo.
   const next = msg.parent_id ? null : expansionOf(msg.template);
-  if (next && el("auto-ampliar").checked) {
-    let keys = [];
-    try {
-      keys = JSON.parse(card.dataset.turnos || "[]");
-    } catch (error) {
-      keys = [];
-    }
-    if (keys.length) {
-      askKeys(next, keys, { respuesta: msg.text, parent_id: msg.id || null });
-    }
+  const keys = card.keys();
+  if (next && settings.autoExpand() && keys.length) {
+    askKeys(next, keys, { respuesta: msg.text, parent_id: msg.id || null });
   }
 }
 
-function onAnswers(msg) {
-  const box = el("answers");
-  box.innerHTML = "";
-  pendingCard = null;
-  // Llegan de la más nueva a la más vieja. Se recorren al revés para que cada
-  // ampliación encuentre a su padre ya puesto y se acomode debajo.
-  for (const row of [...msg.rows].reverse()) {
-    fillActions(answerCard(row));
+function onState(msg) {
+  // Que la captura pasó de estar corriendo a no estarlo. De acá sale el resumen
+  // automático: da igual quién paró —el botón o el vigía por inactividad—.
+  const paro = state.running && !msg.running;
+  state.running = msg.running;
+  state.sessionId = msg.session_id;
+  state.backend = msg.backend || state.backend;
+  // La reunión que arranca es la que se pasa a ver, y con eso se limpia lo que hubiera
+  // quedado de la anterior mientras se cargaban los modelos y se abría el micrófono.
+  if (state.running) {
+    state.viewing = null;
+    showMeeting(msg.session_id);
+    if (state.lan) setView("meeting");
   }
-  for (const card of box.querySelectorAll(".answer")) card.classList.remove("fresh");
-  countAnswers();
-}
+  // El silencio es de la reunión que grababa: parada o recién arrancada, no vale más.
+  state.silencio = "";
 
-function countAnswers() {
-  const box = el("answers");
-  const grupos = box.children.length;
-  const n = box.querySelectorAll(".answer").length;
-  el("answers-count").textContent = grupos ? `(${grupos} · ${n} textos)` : "";
-  el("answers-empty").classList.toggle("hidden", n > 0);
-  numberGroups();
-}
+  paintToggle();
+  setDotState(el("status-dot"), state.running ? "recording" : "online");
+  paintStatus();
+  paintEmptyState();
+  paintTitle();
 
-// ---------------------------------------------------------------- búsqueda
+  // Arrancar crea una sesión y parar le pone el final: en los dos casos el listado que
+  // hay en pantalla quedó viejo.
+  socket.send({ type: "sessions" });
+  meetings.refresh();
 
-let searchTimer = null;
-el("q").oninput = () => {
-  clearTimeout(searchTimer);
-  searchTimer = setTimeout(() => {
-    const q = el("q").value.trim();
-    if (!q) return onResults([]);
-    send({
-      type: "search",
-      q,
-      session_id: el("only-session").checked ? viewing || sessionId : null,
-    });
-  }, 250);
-};
-
-function onResults(rows) {
-  const box = el("results");
-  box.innerHTML = "";
-  if (!rows.length) return;
-  for (const row of rows) {
-    const hit = document.createElement("div");
-    hit.className = "hit";
-    hit.innerHTML = `<div>${escapeHtml(row.text)}</div>
-      <small>${SPEAKER[row.track] || row.track} · ${row.t_start.toFixed(1)}s</small>`;
-    hit.onclick = () => send({ type: "transcript", session_id: row.session_id });
-    box.appendChild(hit);
+  if (msg.snapshot && (state.running || state.shown)) {
+    socket.send({ type: "transcript", session_id: state.running ? msg.session_id : state.shown });
   }
+  if (paro && !msg.snapshot && !state.lan) autoSummarize(msg.session_id);
 }
 
-// ---------------------------------------------------------------- sesiones
-
-function sessionLabel(row) {
-  // Las sesiones viejas guardaban `time.monotonic()`, que son segundos desde que
-  // arrancó la máquina y no una fecha. Se reconocen porque son números chicos.
-  if (!row.started_at || row.started_at < 1e9) return row.id;
-  const date = new Date(row.started_at * 1000);
-  const today = new Date();
-  const sameDay = date.toDateString() === today.toDateString();
-  const time = date.toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" });
-  if (sameDay) return `Hoy ${time}`;
-  const day = date.toLocaleDateString("es", { day: "numeric", month: "short" });
-  return `${day} ${time}`;
+/** La barra de estado mientras se graba. Fuera de la captura la escriben los `status`
+ *  del sidecar, que dicen algo más concreto que "listo". */
+function paintStatus() {
+  if (!state.running) return void (el("status-text").textContent = state.lan ? "visor LAN conectado" : "listo");
+  el("status-text").textContent = state.silencio || `grabando ${state.lan ? "en anfitrión LAN" : state.backend || ""}`;
 }
 
-function sessionDate(row) {
-  return !row.started_at || row.started_at < 1e9 ? null : new Date(row.started_at * 1000);
+// ------------------------------------------------------- la sesión que quedó abierta
+
+/** El micrófono abierto no se ve. Cada tanto el sidecar recuerda que sigue ahí. */
+function onEscuchando(msg) {
+  if (msg.session_id !== state.sessionId) return;
+  toast(
+    `Seguís grabando hace ${minutes(msg.abierta_s)}. Si la reunión ya terminó, dale a Parar.`,
+  );
 }
 
-/** Encabezado del día. "Hoy" y "Ayer" por nombre: es como uno busca una reunión. */
-function dayLabel(date) {
-  if (!date) return "sin fecha";
-  const today = new Date();
-  const yesterday = new Date(today);
-  yesterday.setDate(today.getDate() - 1);
-  if (date.toDateString() === today.toDateString()) return "Hoy";
-  if (date.toDateString() === yesterday.toDateString()) return "Ayer";
-  return date.toLocaleDateString("es", { weekday: "short", day: "numeric", month: "short" });
-}
-
-function onSessions(rows) {
-  sesiones = rows;
-  renderHome();
-  paintTitulo();
-}
-
-function sessionRow(id) {
-  return sesiones.find((row) => row.id === id) || null;
-}
-
-/** Nombre de la reunión abierta, en la barra de arriba. Vale para saber dónde se está. */
-function paintTitulo() {
-  const row = sessionRow(viewing || sessionId);
-  const nombre = row ? (row.title || "").trim() || sessionLabel(row) : "";
-  el("reunion-titulo").textContent = nombre || (running ? "Reunión en curso" : "");
-}
-
-function renderHome() {
-  const box = el("home-list");
-  const q = el("home-q").value.trim().toLowerCase();
-  const match = (row) =>
-    !q ||
-    (row.title || "").toLowerCase().includes(q) ||
-    sessionLabel(row).toLowerCase().includes(q);
-
-  box.innerHTML = "";
-  const rows = sesiones.filter(match);
-  el("home-empty").textContent = q
-    ? "Ninguna reunión coincide con eso."
-    : "Todavía no hay reuniones. Dale a Nueva reunión y empezá a grabar.";
-  el("home-empty").classList.toggle("hidden", rows.length > 0);
-
-  let dia = null;
-  for (const row of rows) {
-    const label = dayLabel(sessionDate(row));
-    if (label !== dia) {
-      dia = label;
-      const head = document.createElement("div");
-      head.className = "dia";
-      head.textContent = label;
-      box.appendChild(head);
-    }
-    box.appendChild(homeItem(row));
+/** El silencio largo: primero se avisa, y si sigue, el sidecar para la reunión solo.
+ *  Acá no se para nada —eso llega como `state`—; lo que se hace es decirlo. */
+function onInactividad(msg) {
+  if (msg.session_id !== state.sessionId) return;
+  if (msg.estado === "aviso") {
+    state.silencio = `sin voz hace ${minutes(msg.silencio_s)} · para sola en ${minutes(
+      msg.restante_s,
+    )}`;
+    toast(
+      `Nadie habla hace ${minutes(msg.silencio_s)}. La reunión se para sola en ` +
+        `${minutes(msg.restante_s)} si sigue así.`,
+    );
+  } else if (msg.estado === "parando") {
+    state.silencio = "";
+    toast(`Reunión parada sola: ${minutes(msg.silencio_s)} sin que nadie hablara.`);
+  } else {
+    state.silencio = "";
   }
-
-  // La sesión que se acaba de crear todavía no está en el listado que mandó el sidecar:
-  // el aviso de que hay algo grabando no puede esperar a la próxima consulta.
-  const viva = running && sessionId ? sessionRow(sessionId) : null;
-  el("viva").classList.toggle("hidden", !(running && sessionId));
-  el("viva-sub").textContent = viva
-    ? `${(viva.title || "").trim() || sessionLabel(viva)} · ${viva.segmentos} segmentos`
-    : "recién empezada";
+  paintStatus();
 }
 
-function homeItem(row) {
-  const item = document.createElement("div");
-  item.className = "reunion";
-  if (running && row.id === sessionId) item.classList.add("grabando");
+// ---------------------------------------------------------------- vistas y controles
 
-  // El título lo escribe el resumen. Sin resumir no hay de qué agarrarse más que la
-  // hora, así que la hora pasa a ser el nombre — y entonces la columna de la derecha
-  // sobra, porque diría lo mismo dos veces en el mismo renglón.
-  const titulo = (row.title || "").trim();
-  const date = sessionDate(row);
-  const hora =
-    titulo && date ? date.toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" }) : "";
-  const cuenta = `${row.segmentos} segmento${row.segmentos === 1 ? "" : "s"}`;
-  const viva = running && row.id === sessionId;
-  const estado = viva ? " · grabando" : row.ended_at ? "" : " · abierta";
-
-  item.innerHTML = `<span class="icono" aria-hidden="true"></span>
-    <div class="txt">
-      <div class="titulo">${escapeHtml(titulo || sessionLabel(row))}</div>
-      <small>Yo · ${cuenta}${estado}</small>
-    </div>
-    <span class="hora">${hora}</span>`;
-  item.title = `${titulo || sessionLabel(row)}\n${row.id}`;
-  item.onclick = () => openSession(row.id);
-  return item;
-}
-
-/** Abre una reunión. La que se está grabando ya está en pantalla: no se recarga. */
-function openSession(id) {
-  if (running && id === sessionId) {
-    viewing = null;
-    paintTitulo();
-    return setVista("reunion");
-  }
-  clearStream();
-  send({ type: "transcript", session_id: id });
-  setVista("reunion");
-}
-
-// ---------------------------------------------------------------- vistas
-
-function setVista(next) {
-  vista = next;
-  document.body.classList.toggle("vista-inicio", next === "inicio");
-  document.body.classList.toggle("vista-reunion", next === "reunion");
+function setView(next) {
+  state.view = next;
+  document.body.dataset.view = next;
   paintToggle();
 }
 
-el("volver").onclick = () => {
-  setVista("inicio");
-  // El listado trae el conteo de segmentos y el título que puso el resumen; los dos
-  // cambian mientras uno está adentro de la reunión.
-  send({ type: "sessions" });
-};
-
-el("home-q").oninput = () => renderHome();
-el("viva").querySelector("button").onclick = () => openSession(sessionId);
-
-// ---------------------------------------------------------------- captura
+/** Las áreas organizan el trabajo alrededor de las reuniones. Conversaciones conserva
+ * exactamente el listado que alimenta el sidecar; las otras áreas viven en local. */
+function setSection(next) {
+  state.section = next;
+  document.querySelectorAll("[data-section-panel]").forEach((panel) =>
+    panel.classList.toggle("hidden", panel.dataset.sectionPanel !== next),
+  );
+  document.querySelectorAll("[data-section-link]").forEach((link) =>
+    link.setAttribute("aria-current", link.dataset.sectionLink === next ? "page" : "false"),
+  );
+}
 
 /** El botón grande hace una sola cosa por vez; el texto dice cuál. */
 function paintToggle() {
   const button = el("toggle");
-  button.textContent = running ? "Parar" : vista === "inicio" ? "Nueva reunión" : "Empezar";
-  button.classList.toggle("rec", running);
+  button.textContent = state.running ? "Parar" : state.view === "home" ? "Nueva reunión" : "Empezar";
+  button.dataset.variant = state.running ? "destructive" : "primary";
+}
+
+/** Nombre de la reunión abierta, en la barra de arriba. Vale para saber dónde se está. */
+function paintTitle() {
+  const name = meetings.nameOf(currentSession());
+  el("meeting-title").textContent = name || (state.running ? "Reunión en curso" : "");
+}
+
+function paintEmptyState() {
+  el("empty-title").textContent = state.running ? "Escuchando…" : "Nada todavía.";
+  render(
+    el("empty-hint"),
+    state.running
+      ? ["Lo que se diga aparece acá, cada pista de su lado."]
+      : state.lan ? ["La captura se inicia desde el anfitrión."]
+        : ["Dale a ", h("b", { text: "Empezar" }), " para grabar esta reunión."],
+  );
+}
+
+/** Deja la pantalla de la reunión en blanco.
+ *
+ * Todo lo que se ve dentro —frases, respuestas, el botón de resumen— es de una reunión
+ * sola. Cambiar de reunión sin pasar por acá dejaba mezclado lo de la anterior: cada
+ * lugar que cambiaba de sesión limpiaba una parte distinta. Ahora hay uno solo.
+ */
+function resetMeetingView() {
+  transcript.clear();
+  answers.clear();
+  // Los resultados de la búsqueda son frases de una reunión y viven en la misma
+  // columna que las respuestas: dejarlos era dejar media pantalla de la anterior.
+  search.clear();
+  summarizeDone();
+}
+
+/** Pinta la reunión `id` y nada de otra.
+ *
+ * Es la única puerta por la que cambia lo que se ve. Antes cada camino —arrancar, abrir
+ * del listado, volver a la que graba— limpiaba por su cuenta, y el que no limpiaba
+ * dejaba las respuestas de la anterior: `state` llega segundos después de arrancar, y en
+ * ese hueco todavía se pintaba lo viejo. Ahora limpiar es consecuencia de cambiar de
+ * reunión, no algo que cada camino tiene que acordarse de hacer.
+ */
+function showMeeting(id) {
+  if (state.shown === id) return;
+  state.shown = id;
+  resetMeetingView();
+}
+
+/** Abre una reunión. Siempre se recarga de la base, también la que se está grabando: sus
+ *  frases están guardadas, y así el camino es uno solo para todas. */
+function openSession(id) {
+  // Reabrir la misma reunión igual la recarga: lo que llega reemplaza lo que hay.
+  resetMeetingView();
+  state.shown = id;
+  setView("meeting");
+  paintTitle();
+  socket.send({ type: "transcript", session_id: id });
 }
 
 el("toggle").onclick = () => {
-  if (running) return send({ type: "stop" });
-  clearStream();
-  setVista("reunion");
-  el("status").textContent = "arrancando…";
-  send({
+  if (state.running) return socket.send({ type: "stop" });
+  // Una reunión nueva empieza vacía: lo que hubiera en pantalla era de la anterior.
+  // Hasta que el sidecar diga qué reunión creó, la pantalla no es de ninguna: lo que
+  // siga llegando de la anterior se descarta en vez de pintarse acá.
+  state.sessionId = null;
+  state.viewing = null;
+  showMeeting(null);
+  paintTitle();
+  // Lo detectado vale para una reunión sola: en la que arranca todavía no se sabe nada.
+  settings.clearDetected();
+  setView("meeting");
+  el("status-text").textContent = "arrancando…";
+  socket.send({
     type: "start",
-    lang_mic: el("lang-mic").value,
-    lang_sys: el("lang-sys").value,
-    traducir: el("traducir").checked ? "es" : null,
-    // "tap" no es un dispositivo: lo resuelve make_source() del lado de Python.
-    sys_device: el("nativo").checked ? "tap" : null,
+    lang_mic: settings.langMic(),
+    lang_sys: settings.langSys(),
+    traducir: settings.translate(),
+    sys_device: settings.sysDevice(),
+    // Cuánto silencio para la reunión sola. Va en el arranque porque el vigía vive del
+    // lado del sidecar: si la ventana se cierra, la reunión igual se corta. Ver ADR-047.
+    inactividad_s: settings.inactivitySeconds(),
   });
 };
 
-function onState(msg) {
-  running = msg.running;
-  sessionId = msg.session_id;
-  if (running) viewing = null;
-  paintToggle();
-  el("dot").classList.toggle("rec", running);
-  el("status").textContent = running ? `grabando · ${msg.backend || ""}` : "listo";
-  el("empty-titulo").textContent = running ? "Escuchando…" : "Nada todavía.";
-  el("empty-sub").innerHTML = running
-    ? "Lo que se diga aparece acá, cada pista de su lado."
-    : "Dale a <b>Empezar</b> para grabar esta reunión.";
-  paintTitulo();
-  // Arrancar crea una sesión y parar le pone el final: en los dos casos el listado que
-  // hay en pantalla quedó viejo.
-  send({ type: "sessions" });
-  renderHome();
-}
+el("back").onclick = () => {
+  setView("home");
+  // El listado trae el conteo de segmentos y el título que puso el resumen; los dos
+  // cambian mientras uno está adentro de la reunión.
+  socket.send({ type: "sessions" });
+};
 
-// ---------------------------------------------------------------- varios
+el("live-open").onclick = () => openSession(state.sessionId);
 
-function escapeHtml(text) {
-  const div = document.createElement("div");
-  div.textContent = text;
-  return div.innerHTML;
-}
+el("open-models").onclick = () => {
+  el("settings").open = false;
+  modelos.open();
+};
 
-function toast(message, ok = false) {
-  const node = document.createElement("div");
-  node.className = ok ? "toast ok" : "toast";
-  node.textContent = message;
-  document.body.appendChild(node);
-  setTimeout(() => node.remove(), 6000);
-}
-
-document.addEventListener("click", (event) => {
-  const menu = el("settings");
-  if (menu.open && !menu.contains(event.target)) menu.open = false;
+document.querySelectorAll("[data-section-link]").forEach((link) => {
+  link.addEventListener("click", () => {
+    setSection(link.dataset.sectionLink);
+    setView("home");
+    if (link.dataset.sectionLink === "conversations") {
+      socket.send({ type: "sessions" });
+      meetings.refresh();
+    }
+  });
 });
 
-// ---------------------------------------------------------------- ancho del panel
+// La acción más común en una reunión es responder a lo último que se dijo. Un clic.
+el("reply-last").onclick = () => {
+  if (!transcript.selectLast()) return toast("Todavía no se dijo nada.");
+  composer.trigger();
+};
 
-const ASIDE_DEFAULT = 330;
-const ASIDE_MIN = 240;
-const ASIDE_MAX_RATIO = 0.62; // el panel nunca se come la transcripción entera
+// El resumen es lo que se pide al final: manda la conversación entera, no la selección.
+let summarizing = null; // reunión cuyo resumen se está escribiendo, si hay alguno
+let summarizeReq = null;
 
-function currentAside() {
-  const raw = getComputedStyle(document.documentElement).getPropertyValue("--aside");
-  return parseInt(raw, 10) || ASIDE_DEFAULT;
+function summarize(session = currentSession()) {
+  if (!session) return toast("No hay ninguna reunión abierta para resumir.");
+  summarizing = session;
+  summarizeReq = nextReq();
+  el("summarize").disabled = true;
+  el("summarize").textContent = "Resumiendo…";
+  // El resumen también hace fila detrás de lo que esté escribiendo el LLM.
+  answers.queue({ req: summarizeReq, template: "resumen_reunion", fragmento: "Reunión entera" });
+  socket.send({
+    type: "resumen",
+    req: summarizeReq,
+    session_id: session,
+    idioma: composer.idioma(),
+    propio: myLang(),
+    instrucciones: instructions.value(),
+  });
 }
 
-/** Aplica el ancho, acotado a la ventana. No guarda: eso lo decide quien llama. */
-function applyAside(px) {
-  // Durante un reflow la ventana puede reportar ancho 0. Acotar contra eso daría el
-  // mínimo y, si además se guardara, se perdería el ancho que eligió el usuario.
-  const room = window.innerWidth || 0;
-  const max = room > 400 ? Math.round(room * ASIDE_MAX_RATIO) : Infinity;
-  const width = Math.round(Math.min(Math.max(px, ASIDE_MIN), max));
-  document.documentElement.style.setProperty("--aside", `${width}px`);
-  return width;
+el("summarize").onclick = () => summarize();
+
+/** El resumen que sale solo apenas se para la reunión. Ver ADR-048.
+ *
+ * Pararla es el final de la reunión: pedir después el resumen a mano es un paso que
+ * siempre se da, y darlo tarde cuesta —el resumen tarda minutos, y arrancan justo cuando
+ * uno cerró la ventana—. Se puede apagar en Ajustes.
+ *
+ * No se pide si la pantalla ya está mirando otra reunión —el resumen se pintaría dentro
+ * de la que no es—, si ya hay uno escribiéndose, o si no se transcribió nada: sobre una
+ * reunión vacía el sidecar sólo devuelve un error.
+ */
+function autoSummarize(session) {
+  if (!settings.autoSummary() || !session) return;
+  if (state.shown !== session || summarizing) return;
+  if (!transcript.count()) return;
+  summarize(session);
 }
 
-/** Aplica y recuerda. Sólo para cambios que pidió el usuario. */
-function setAside(px) {
-  const width = applyAside(px);
-  try {
-    localStorage.setItem("aside", String(width));
-  } catch (error) {
-    // Modo privado o storage lleno: el ancho vale para esta sesión y nada más.
+/** Devuelve el botón a su sitio. Con `session`, sólo si es la reunión que se resumía:
+ *  una respuesta cualquiera que vuelve no tiene por qué desarmar el resumen en curso. */
+function summarizeDone(session) {
+  if (session && summarizing && session !== summarizing) return;
+  summarizing = null;
+  summarizeReq = null;
+  el("summarize").disabled = false;
+  el("summarize").textContent = "Resumen";
+}
+
+document.addEventListener("keydown", (event) => {
+  if (state.lan) return;
+  if ((event.metaKey || event.ctrlKey) && event.key === "Enter") composer.trigger();
+  // ⌘K deja el cursor en la barra: preguntar algo no debería costar buscar el campo
+  // con el mouse en medio de una reunión.
+  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+    event.preventDefault();
+    composer.focus();
   }
-  return width;
-}
+  if (event.key === "Escape") transcript.clearSelection();
+});
 
-(function setupInstrucciones() {
-  const box = el("instrucciones");
-  const card = el("instrucciones-card");
-  const estado = el("instrucciones-estado");
-
-  const refresh = () => {
-    const chars = box.value.trim().length;
-    estado.textContent = chars ? `(${chars} caracteres)` : "(vacío)";
-  };
-
-  box.value = localStorage.getItem("instrucciones") || "";
-  // Abierto si ya hay algo escrito: si está vacío, no vale la pena que ocupe lugar.
-  card.open = box.value.trim().length > 0;
-  refresh();
-
-  box.addEventListener("input", () => {
-    refresh();
-    try {
-      localStorage.setItem("instrucciones", box.value);
-    } catch (error) {
-      // Sin storage las instrucciones duran lo que dure la ventana.
-    }
-  });
-})();
-
-(function setupAutoAmpliar() {
-  const box = el("auto-ampliar");
-  const stored = localStorage.getItem("auto-ampliar");
-  if (stored !== null) box.checked = stored === "1";
-  box.addEventListener("change", () => {
-    try {
-      localStorage.setItem("auto-ampliar", box.checked ? "1" : "0");
-    } catch (error) {
-      // Sin storage la preferencia dura lo que dure la ventana.
-    }
-  });
-})();
-
-// Apariencia: al seguir al sistema se aplica la preferencia detectada y se actualiza si
-// macOS cambia de aspecto mientras la app está abierta.
-(function setupTema() {
-  const selector = el("tema");
-  const stored = localStorage.getItem("tema") || "system";
-  const systemDark = window.matchMedia("(prefers-color-scheme: dark)");
-
-  const apply = (theme) => {
-    document.documentElement.dataset.theme = theme === "system"
-      ? (systemDark.matches ? "dark" : "light")
-      : theme;
-  };
-
-  selector.value = ["system", "light", "dark"].includes(stored) ? stored : "system";
-  apply(selector.value);
-  selector.addEventListener("change", () => {
-    apply(selector.value);
-    try {
-      localStorage.setItem("tema", selector.value);
-    } catch (error) {
-      // Si el storage no está disponible, la apariencia vale durante esta ventana.
-    }
-  });
-  systemDark.addEventListener("change", () => {
-    if (selector.value === "system") apply("system");
-  });
-})();
-
-(function setupSplitter() {
-  const splitter = el("splitter");
-  const stored = Number(localStorage.getItem("aside"));
-  applyAside(stored > 0 ? stored : ASIDE_DEFAULT);
-
-  const widthFrom = (clientX) => window.innerWidth - clientX - 3;
-
-  splitter.addEventListener("pointerdown", (event) => {
-    event.preventDefault();
-    // Capturar el puntero: sin esto, arrastrar rápido lo pierde apenas sale del
-    // separador, que tiene 7 px de ancho.
-    splitter.setPointerCapture(event.pointerId);
-    splitter.classList.add("dragging");
-    document.body.classList.add("resizing");
-
-    const move = (moveEvent) => setAside(widthFrom(moveEvent.clientX));
-    const up = () => {
-      splitter.classList.remove("dragging");
-      document.body.classList.remove("resizing");
-      splitter.removeEventListener("pointermove", move);
-      splitter.removeEventListener("pointerup", up);
-      splitter.removeEventListener("pointercancel", up);
-    };
-    splitter.addEventListener("pointermove", move);
-    splitter.addEventListener("pointerup", up);
-    splitter.addEventListener("pointercancel", up);
-  });
-
-  splitter.addEventListener("dblclick", () => setAside(ASIDE_DEFAULT));
-
-  splitter.addEventListener("keydown", (event) => {
-    const step = event.shiftKey ? 40 : 12;
-    if (event.key === "ArrowLeft") setAside(currentAside() + step);
-    else if (event.key === "ArrowRight") setAside(currentAside() - step);
-    else return;
-    event.preventDefault();
-  });
-
-  // Achicar la ventana acota el panel, pero no cambia el ancho elegido: al volver a
-  // agrandarla se recupera.
-  window.addEventListener("resize", () => {
-    const stored = Number(localStorage.getItem("aside")) || currentAside();
-    applyAside(stored);
-  });
-})();
-
-// Lo primero que se ve es la lista de reuniones, no una transcripción vacía: al abrir
-// la app uno viene a retomar algo que ya pasó o a arrancar algo nuevo, y las dos cosas
+// Lo primero que se ve es la lista de reuniones, no una transcripción vacía: al abrir la
+// app uno viene a retomar algo que ya pasó o a arrancar algo nuevo, y las dos cosas
 // están acá.
-setVista("inicio");
-connect();
+paintEmptyState();
+setSection(state.section);
+setView("home");
+socket.connect();

@@ -1,0 +1,23 @@
+/* Etiqueta: de qué familia es una respuesta. El color lo elige `data-tag`, y cada par
+   de tokens vive en tokens.css — acá no hay ni un color literal. */
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--tag-surface, var(--muted));
+  color: var(--tag-fg, var(--muted-foreground));
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .02em;
+  white-space: nowrap;
+}
+
+.tag[data-tag="respuesta"]  { --tag-fg: var(--tag-respuesta);  --tag-surface: var(--tag-respuesta-surface); }
+.tag[data-tag="ampliacion"] { --tag-fg: var(--tag-ampliacion); --tag-surface: var(--tag-ampliacion-surface); }
+.tag[data-tag="traduccion"] { --tag-fg: var(--tag-traduccion); --tag-surface: var(--tag-traduccion-surface); }
+.tag[data-tag="explicacion"]{ --tag-fg: var(--tag-explicacion);--tag-surface: var(--tag-explicacion-surface); }
+.tag[data-tag="resumen"]    { --tag-fg: var(--tag-resumen);    --tag-surface: var(--tag-resumen-surface); }
+.tag[data-tag="pregunta"]   { --tag-fg: var(--tag-pregunta);   --tag-surface: var(--tag-pregunta-surface); }
+.tag[data-tag="titulo"]     { --tag-fg: var(--tag-titulo);     --tag-surface: var(--tag-titulo-surface); }

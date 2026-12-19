@@ -1,0 +1,27 @@
+/* Áreas de trabajo: una composición editorial de listas, no un conjunto de widgets. */
+.app-nav { display: flex; gap: 2px; }
+.app-nav button { padding: 6px 8px; border: 0; background: transparent; color: var(--muted-foreground); font: inherit; font-size: 12px; cursor: pointer; }
+.app-nav button[aria-current="page"] { color: var(--primary); }
+.app-nav button:hover { color: var(--foreground); }
+
+.home-section { max-width: 920px; }
+.section-heading { display: flex; align-items: end; justify-content: space-between; gap: 24px; margin-bottom: 35px; }
+.section-heading h1 { margin: 0; font-family: ui-serif, Georgia, serif; font-size: 41px; font-weight: 450; letter-spacing: -.055em; }
+.eyebrow { margin: 0 0 5px; color: var(--primary); font-size: 10px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+.section-form { display: flex; align-items: center; gap: 7px; }
+.section-form .input { width: 185px; }
+.editorial-list { border-top: 1px solid var(--border); }
+.section-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 18px; align-items: start; padding: 20px 4px; border-bottom: 1px solid var(--border); }
+.section-row strong { display: block; font-family: ui-serif, Georgia, serif; font-size: 19px; font-weight: 500; letter-spacing: -.025em; }
+.section-row small { display: block; margin-top: 4px; color: var(--muted-foreground); font-size: 11px; }
+.section-row p { max-width: 650px; margin: 8px 0 0; color: var(--muted-foreground); }
+.text-action { padding: 0; border: 0; color: var(--primary); background: transparent; font: inherit; font-size: 12px; cursor: pointer; }
+.text-action:hover { color: var(--primary-hover); text-decoration: underline; }
+.row-actions { display: flex; gap: 12px; }
+.note-editor { display: grid; gap: 9px; margin: 0 0 30px; }
+.note-editor .textarea { min-height: 130px; resize: vertical; }
+.note-editor .btn { justify-self: end; }
+
+body[data-view="meeting"] .app-nav { display: none; }
+@media (max-width: 900px) { .app-nav { order: 5; width: 100%; overflow-x: auto; } .topbar { flex-wrap: wrap; } .section-heading { align-items: start; flex-direction: column; } }
+@media (max-width: 680px) { .section-form { align-items: stretch; width: 100%; flex-direction: column; } .section-form .input { width: 100%; } .section-form .btn { width: 100%; } }

@@ -1,0 +1,29 @@
+/* Punto de estado: apagado, conectado, grabando. El latido sólo aparece grabando. */
+.dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--subtle-foreground);
+}
+
+.dot[data-state="online"] { background: var(--online); }
+
+.dot[data-state="recording"] {
+  background: var(--destructive);
+  box-shadow: 0 0 0 0 rgb(225 91 78 / 35%);
+  animation: dot-ping 1.7s infinite;
+}
+
+@keyframes dot-ping {
+  70% { box-shadow: 0 0 0 7px rgb(225 91 78 / 0%); }
+  100% { box-shadow: 0 0 0 0 rgb(225 91 78 / 0%); }
+}
+
+.status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}

@@ -22,6 +22,10 @@ data/
 # Modelos descargados
 models/
 
+# El catálogo de modelos lo escribe la ventana y es de cada máquina: qué hay instalado,
+# qué servidor local está puesto. Se migra solo desde config/prompts.yaml. Ver ADR-044.
+config/modelos.yaml
+
 # Binario del helper de audio
 scripts/make_multioutput
 build/

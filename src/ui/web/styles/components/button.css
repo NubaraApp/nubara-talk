@@ -1,0 +1,60 @@
+/* Botón. Una clase, y la variante en `data-variant` — es la misma idea que las variantes
+   de shadcn/ui, pero resuelta con selectores de atributo en vez de una función en JS. */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 11px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+  color: var(--foreground);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background .16s, border-color .16s, color .16s, transform .12s;
+}
+
+.btn:hover { background: var(--muted); border-color: var(--border-strong); }
+.btn:active { transform: scale(.98); }
+.btn:disabled { cursor: wait; opacity: .55; }
+
+.btn[data-variant="primary"] {
+  padding-inline: 15px;
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-weight: 650;
+}
+
+.btn[data-variant="primary"]:hover {
+  border-color: var(--primary-hover);
+  background: var(--primary-hover);
+}
+
+.btn[data-variant="destructive"] {
+  padding-inline: 15px;
+  border-color: var(--destructive);
+  background: var(--destructive);
+  color: var(--destructive-foreground);
+  font-weight: 650;
+}
+
+.btn[data-variant="ghost"] { background: transparent; }
+.btn[data-variant="ghost"]:hover { background: var(--muted); }
+
+.btn[data-variant="secondary"] { background: var(--muted); }
+
+/* Sobre superficie invertida: la barra que flota encima de cada frase. */
+.btn[data-variant="inverted"] {
+  border: none;
+  background: transparent;
+  color: var(--inverted-foreground);
+}
+
+.btn[data-variant="inverted"]:hover { background: var(--inverted-hover); }
+
+.btn[data-size="sm"] { padding: 5px 8px; font-size: 12px; }
+.btn[data-size="xs"] { padding: 4px 7px; font-size: 11px; }
+.btn[data-size="icon"] { padding: 4px 8px; }

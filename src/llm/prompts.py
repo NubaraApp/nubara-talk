@@ -10,6 +10,9 @@ from typing import Any
 
 import yaml
 
+from src.llm import models
+from src.llm.models import CliSpec
+
 log = logging.getLogger(__name__)
 
 DEFAULT_CONFIG = Path("config/prompts.yaml")
@@ -18,7 +21,17 @@ DEFAULT_CONFIG = Path("config/prompts.yaml")
 # que falle al cargar el archivo que a mitad de una reunión.
 # `respuesta` es la respuesta corta que ya se dio, para que una plantilla pueda
 # ampliarla en vez de empezar de cero.
-PLACEHOLDERS = frozenset({"fragmento", "contexto", "idioma", "respuesta", "instrucciones"})
+# `pregunta` es lo que el usuario escribió a mano en la barra de la reunión.
+PLACEHOLDERS = frozenset(
+    {"fragmento", "contexto", "idioma", "respuesta", "instrucciones", "pregunta"}
+)
+
+# Con qué se etiqueta cada respuesta en la ventana. La etiqueta es lo que permite
+# distinguir de un vistazo una ampliación de una traducción cuando el panel ya tiene
+# diez tarjetas parecidas. Ver ADR-040.
+ETIQUETAS = frozenset(
+    {"respuesta", "ampliacion", "traduccion", "explicacion", "resumen", "pregunta", "titulo"}
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,6 +56,11 @@ class PromptTemplate:
     # entera, desde el botón de resumen). Las de sesión no se ofrecen como botón encima
     # de cada frase: sobre una sola frase no querrían decir nada.
     alcance: str = "fragmento"
+    # Familia a la que pertenece la respuesta, para etiquetarla en el panel.
+    etiqueta: str = "respuesta"
+    # Pasos internos de otra plantilla —resumir un tramo, nombrar la reunión—. No se
+    # ofrecen en el menú: el usuario no los pide, los dispara la plantilla que los usa.
+    oculto: bool = False
 
     @property
     def usa_respuesta(self) -> bool:
@@ -53,6 +71,15 @@ class PromptTemplate:
         """
         return "{respuesta}" in self.plantilla
 
+    @property
+    def usa_pregunta(self) -> bool:
+        """Si la plantilla necesita una pregunta escrita a mano.
+
+        Tampoco se ofrece como botón: sin el texto que escribe el usuario, el prompt
+        queda preguntando la nada.
+        """
+        return "{pregunta}" in self.plantilla
+
     def render(
         self,
         fragmento: str,
@@ -60,6 +87,7 @@ class PromptTemplate:
         idioma: str = "español",
         respuesta: str = "",
         instrucciones: str = "",
+        pregunta: str = "",
     ) -> str:
         return self.plantilla.format(
             fragmento=fragmento,
@@ -67,14 +95,13 @@ class PromptTemplate:
             idioma=idioma,
             respuesta=respuesta,
             instrucciones=instrucciones,
+            pregunta=pregunta,
         )
 
 
-@dataclass(frozen=True, slots=True)
-class CliSpec:
-    id: str
-    command: tuple[str, ...]
-    local: bool
+# `CliSpec` se define en `models.py`, que es quien sabe de tipos de modelo y de guardar
+# el catálogo. Se reexporta acá porque medio repo lo importa de este módulo.
+__all__ = ["Config", "CliSpec", "PromptTemplate", "load"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,13 +109,15 @@ class Config:
     prompts: dict[str, PromptTemplate]
     candidates: tuple[CliSpec, ...]
     timeout_s: float
+    # Dónde está el catálogo que la ventana puede reescribir.
+    catalog_path: Path = models.DEFAULT_PATH
 
 
 def _placeholders(text: str) -> set[str]:
     return {name for _, name, _, _ in Formatter().parse(text) if name}
 
 
-def load(path: Path | str = DEFAULT_CONFIG) -> Config:
+def load(path: Path | str = DEFAULT_CONFIG, catalog: Path | str | None = None) -> Config:
     path = Path(path)
     if not path.exists():
         raise RuntimeError(f"No existe {path}. Es donde viven las plantillas de prompts.")
@@ -118,6 +147,8 @@ def load(path: Path | str = DEFAULT_CONFIG) -> Config:
             cli=entry.get("cli", ""),
             ampliar_con=entry.get("ampliar_con", ""),
             alcance=entry.get("alcance", "fragmento"),
+            etiqueta=entry.get("etiqueta", "respuesta"),
+            oculto=bool(entry.get("oculto", False)),
         )
 
     for template in prompts.values():
@@ -136,24 +167,44 @@ def load(path: Path | str = DEFAULT_CONFIG) -> Config:
                 f"{path}: el prompt {template.id!r} tiene alcance={template.alcance!r}. "
                 f"Sólo valen 'fragmento' y 'sesion'."
             )
+        if template.etiqueta not in ETIQUETAS:
+            raise RuntimeError(
+                f"{path}: el prompt {template.id!r} tiene etiqueta={template.etiqueta!r}. "
+                f"Sólo valen {sorted(ETIQUETAS)}. La ventana pinta una por etiqueta."
+            )
 
     if not prompts:
         raise RuntimeError(f"{path}: no hay ningún prompt definido.")
 
     cli = raw.get("cli") or {}
-    candidates = tuple(
-        CliSpec(
-            id=c["id"],
-            command=tuple(c["comando"]),
-            local=bool(c.get("local", False)),
+    timeout_s = float(cli.get("timeout_s", 120))
+
+    # El catálogo de modelos vive en su propio archivo, que la ventana puede reescribir.
+    # `prompts.yaml` sigue siendo la fuente la primera vez: se migra y no se lo toca más.
+    catalog_path = catalog or models.DEFAULT_PATH
+    cargado = models.load_catalog(catalog_path)
+    if cargado is not None:
+        candidates, timeout_s = cargado
+    else:
+        candidates = tuple(
+            models.migrar_ollama(c) for c in models.parse_all(cli.get("candidatos") or [])
         )
-        for c in cli.get("candidatos") or []
-    )
+        if candidates:
+            try:
+                models.save_catalog(candidates, timeout_s, catalog_path)
+                log.info("catálogo de modelos migrado a %s", catalog_path)
+            except OSError:
+                log.warning("no se pudo escribir %s; se sigue con lo de %s", catalog_path, path)
+
     if not candidates:
-        raise RuntimeError(f"{path}: no hay ninguna CLI en cli.candidatos.")
+        raise RuntimeError(
+            f"No hay ningún modelo configurado. Agregá uno en Ajustes ▸ Modelos, "
+            f"o escribilo en {catalog_path}."
+        )
 
     return Config(
         prompts=prompts,
         candidates=candidates,
-        timeout_s=float(cli.get("timeout_s", 120)),
+        timeout_s=timeout_s,
+        catalog_path=Path(catalog_path),
     )

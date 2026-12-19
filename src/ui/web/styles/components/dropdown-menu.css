@@ -1,0 +1,39 @@
+/* Menú desplegable anclado a un disparador. Es un `<details>`; el cierre al hacer clic
+   afuera lo pone dropdown-menu.js. */
+.dropdown { position: relative; }
+
+.dropdown > summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 7px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  color: var(--muted-foreground);
+  font-size: 12.5px;
+}
+
+.dropdown > summary:hover,
+.dropdown[open] > summary {
+  border-color: var(--border);
+  background: var(--card);
+  color: var(--foreground);
+}
+
+.dropdown > summary::-webkit-details-marker { display: none; }
+
+.dropdown-content {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  width: 245px;
+  padding: 13px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--popover);
+  color: var(--popover-foreground);
+  box-shadow: var(--shadow);
+}

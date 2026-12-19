@@ -1,0 +1,37 @@
+/* Tarjeta: superficie con borde. `data-variant="plain"` es la del panel lateral, que no
+   dibuja caja — ahí la separación la dan el título y el espacio. */
+.card {
+  padding: 13px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+
+.card[data-variant="plain"] {
+  padding: 0;
+  border: none;
+  background: transparent;
+}
+
+.card-title {
+  margin: 0 0 9px;
+  color: var(--muted-foreground);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+}
+
+.card-title:only-child,
+[data-collapsible]:not([open]) .card-title { margin-bottom: 0; }
+
+.card-hint {
+  margin: 7px 0 0;
+  color: var(--muted-foreground);
+  font-size: 10px;
+}
+
+/* Un control suelto dentro de una tarjeta, separado del que tiene arriba. */
+.card-field { margin: 0 0 8px; }
+
+.card .input[data-full] { margin-bottom: 8px; }

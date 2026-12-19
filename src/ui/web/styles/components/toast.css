@@ -1,0 +1,19 @@
+/* Aviso efímero, centrado abajo. Se apila si llega otro antes de que se vaya el primero. */
+.toast {
+  position: fixed;
+  z-index: 50;
+  bottom: 18px;
+  left: 50%;
+  max-width: 62ch;
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--toast);
+  color: #fff;
+  box-shadow: var(--shadow);
+  transform: translateX(-50%);
+}
+
+.toast[data-variant="success"] {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}

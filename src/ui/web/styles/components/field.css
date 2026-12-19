@@ -1,0 +1,82 @@
+/* Campos de formulario: input, select, textarea, checkbox y su etiqueta. Comparten
+   borde, radio y foco para que un formulario se lea como una sola cosa. */
+.input,
+.select,
+.textarea {
+  padding: 7px 11px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+  color: var(--foreground);
+  font: inherit;
+  transition: background .16s, border-color .16s;
+}
+
+.select { cursor: pointer; }
+.select:hover { background: var(--muted); border-color: var(--border-strong); }
+
+.textarea {
+  width: 100%;
+  min-height: 64px;
+  padding: 8px 9px;
+  font-size: 12px;
+  line-height: 1.45;
+  resize: vertical;
+}
+
+.input[data-size="sm"],
+.select[data-size="sm"] { padding: 5px 7px; font-size: 11px; }
+
+.input[data-full],
+.select[data-full],
+.textarea[data-full] { width: 100%; }
+
+.label {
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+
+/* Etiqueta con control al lado: casilla a la izquierda, texto pegado. */
+.label[data-layout="inline"] {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+/* Etiqueta y control en extremos opuestos: la forma del menú de ajustes. */
+.label[data-layout="split"] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+/* Aclaración debajo de un control, con lo que la app resolvió sola. */
+.label-hint {
+  margin: -4px 0 0;
+  color: var(--muted-foreground);
+  font-size: 10px;
+}
+
+/* Los controles que cuelgan de otro —"elegir uno por uno" abre los dos de idioma—.
+   La línea de la izquierda dice que dependen del de arriba. */
+.field-group {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  margin-top: -3px;
+  padding-left: 9px;
+  border-left: 1px solid var(--border);
+}
+
+input[type="checkbox"] { accent-color: var(--primary); }
+
+.kbd {
+  padding: 0 4px;
+  border: 1px solid var(--border);
+  border-bottom-color: var(--border-strong);
+  border-radius: 4px;
+  background: var(--muted);
+  color: var(--muted-foreground);
+  font-size: 10px;
+}

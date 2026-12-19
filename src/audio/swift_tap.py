@@ -1,13 +1,13 @@
-"""Captura nativa del audio del sistema — F4.
+"""Captura nativa del audio del sistema — el único camino de la app.
 
 Reemplaza a `BlackHoleSource` sin driver de terceros ni Multi-Output Device: un helper
-en Swift crea un Core Audio Process Tap (macOS 14.4+) y escribe el audio por stdout.
-El helper se compila solo la primera vez. Ver ADR-002 y ADR-016.
+en Swift crea un Core Audio Process Tap (macOS 14.4+) sobre la salida que la Mac ya tiene
+puesta y escribe el audio por stdout. No crea ni cambia ningún dispositivo visible. El
+helper se compila solo la primera vez. Ver ADR-002, ADR-016 y ADR-042.
 
-**Estado: bloqueado por permisos.** El tap se crea, el agregado tiene su canal de
-entrada y los callbacks llegan con el tamaño correcto — pero el audio viene en cero
-mientras el sistema no le dé permiso de grabación de audio al binario. Ver
-`docs/SETUP_AUDIO.md`.
+**Necesita permiso y bundle.** El tap se crea igual sin permiso de grabación de audio del
+sistema, pero entrega ceros en vez de fallar, y el permiso sólo se le concede a la app
+lanzada desde `/Applications` (ADR-021). Ver `docs/SETUP_AUDIO.md`.
 """
 
 from __future__ import annotations

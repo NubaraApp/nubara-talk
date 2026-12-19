@@ -44,64 +44,51 @@ echo "==> Instalando dependencias"
 echo
 echo "==> Chequeo de audio"
 
-HAL_DIR="/Library/Audio/Plug-Ins/HAL"
-if [[ -d "$HAL_DIR/BlackHole2ch.driver" ]]; then
-  echo "  [ok]   BlackHole 2ch instalado"
-else
-  echo "  [FALTA] BlackHole 2ch no está en $HAL_DIR"
+# La app no crea ni cambia dispositivos: el audio del sistema sale del process tap de
+# Core Audio, que se cuelga de la salida que la Mac ya tiene puesta. Lo único que hace
+# falta es macOS 14.4+, swiftc para compilar el helper, y un micrófono real.
 
-  # brew puede registrar el cask y bajar el .pkg sin que el instalador haya corrido
-  # nunca: pasa si el sudo falló. Reintentar `brew install` no arregla nada, porque
-  # brew lo da por instalado y no hace nada.
-  PKG="$(ls -1 /opt/homebrew/Caskroom/blackhole-2ch/*/BlackHole2ch-*.pkg 2>/dev/null | head -1 || true)"
-  if [[ -n "$PKG" ]]; then
-    echo "          El cask está registrado pero el instalador nunca corrió."
-    echo "          Corré esto en una terminal interactiva (pide contraseña):"
-    echo "            sudo installer -pkg $PKG -target /"
-  else
-    echo "          brew install --cask blackhole-2ch"
-  fi
-  echo "          sudo killall coreaudiod    # o reiniciá la Mac"
+OS_VER="$(sw_vers -productVersion)"
+if [[ "$(printf '%s\n14.4\n' "$OS_VER" | sort -V | head -1)" == "14.4" ]]; then
+  echo "  [ok]   macOS $OS_VER — el process tap está disponible"
+else
+  echo "  [FALTA] macOS $OS_VER — el process tap necesita 14.4 o más nuevo"
 fi
 
-# El driver puede estar instalado pero no visible para Core Audio si coreaudiod
-# no se reinició. Por eso se chequean las dos cosas por separado.
+if command -v swiftc >/dev/null 2>&1 || [[ -x /usr/bin/swiftc ]]; then
+  echo "  [ok]   swiftc disponible para compilar el helper de captura"
+else
+  echo "  [FALTA] no hay swiftc. Corré: xcode-select --install"
+fi
+
 ./.venv/bin/python - <<'PYEOF'
 import sys
 
 try:
-    import sounddevice as sd
+    from src.audio.devices import default_input_device, is_virtual_input, list_input_devices
 except Exception as exc:  # noqa: BLE001 - el mensaje al usuario importa más que el tipo
-    print(f"  [FALLO] no pude importar sounddevice: {exc}")
+    print(f"  [FALLO] no pude leer los dispositivos: {exc}")
     sys.exit(0)
 
-inputs = [d for d in sd.query_devices() if d["max_input_channels"] > 0]
-names = [d["name"] for d in inputs]
-
-if any("blackhole" in n.lower() for n in names):
-    print("  [ok]   Core Audio ve BlackHole como entrada")
-else:
-    print("  [FALTA] Core Audio no ve BlackHole. Corré: sudo killall coreaudiod")
-
+inputs = list_input_devices()
 try:
-    out = sd.query_devices(kind="output")
-    folded = out["name"].lower()
-    if any(h in folded for h in ("multi-output", "multi output", "aggregate", "agregado")):
-        print(f"  [ok]   salida por defecto: {out['name']}")
+    index, aviso = default_input_device()
+    name = next(d["name"] for d in inputs if int(d["index"]) == index)
+    if aviso:
+        print(f"  [aviso] {aviso}")
     else:
-        print(f"  [FALTA] salida por defecto: {out['name']} — no es un Multi-Output")
-        print("          swiftc -O scripts/make_multioutput.swift -o /tmp/make_multioutput")
-        print("          /tmp/make_multioutput")
+        print(f"  [ok]   micrófono: {name}")
 except Exception as exc:  # noqa: BLE001
-    print(f"  [info] no pude leer la salida por defecto: {exc}")
+    print(f"  [FALTA] {exc}")
 
 print("  [info] entradas disponibles:")
 for d in inputs:
-    print(f"           {d['name']}  ({d['max_input_channels']} ch)")
+    marca = "  (virtual, se saltea)" if is_virtual_input(str(d["name"])) else ""
+    print(f"           {d['name']}  ({d['max_input_channels']} ch){marca}")
 PYEOF
 
 echo
 echo "Listo. Siguiente paso:"
-echo "  1. Configurá el Multi-Output Device — docs/SETUP_AUDIO.md"
-echo "  2. source .venv/bin/activate"
-echo "  3. python -m src.spikes.f0_capture --seconds 20"
+echo "  1. source .venv/bin/activate"
+echo "  2. npm run dev      # o abrí /Applications/Nubara Talk.app"
+echo "  El permiso de grabación de audio del sistema se pide la primera vez."

@@ -5,7 +5,9 @@ soxr>=0.3.7
 PyYAML>=6.0
 
 # F1 — STT en vivo. mlx-whisper arrastra torch, que es lo que usa silero-vad.
-mlx-whisper>=0.4.3
+mlx-whisper>=0.4.3; sys_platform == "darwin" and platform_machine == "arm64"
+faster-whisper>=1.1; sys_platform != "darwin" or platform_machine != "arm64"
+PyAudioWPatch>=0.2.12.7; sys_platform == "win32"
 silero-vad>=5.1
 
 # F3 — traducción local. CTranslate2 corre el modelo; transformers sólo aporta el
@@ -15,7 +17,4 @@ transformers>=4.40
 sentencepiece>=0.2
 
 # F5 — UI. El sidecar habla con la ventana por un WebSocket en 127.0.0.1.
-websockets>=13
-
-# Fallback para Intel. No se instala por defecto: en Apple Silicon no se usa nunca.
-#   pip install faster-whisper
+websockets>=15

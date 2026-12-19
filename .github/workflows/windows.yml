@@ -1,0 +1,57 @@
+name: Windows installer
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - name: Build x64 NSIS installer
+        shell: pwsh
+        run: |
+          rustup update stable
+          rustup default stable
+          rustup target add x86_64-pc-windows-msvc
+          ./scripts/build-windows.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Nubara-Talk-Windows-x64
+          path: src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe
+          if-no-files-found: error
+          compression-level: 0
+
+  test-installer:
+    needs: build
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Nubara-Talk-Windows-x64
+          path: installer
+      - name: Install and smoke test without the development checkout
+        shell: pwsh
+        run: ./scripts/test-windows-installer.ps1 -Installer (Get-ChildItem installer/*-setup.exe).FullName
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: windows-smoke-logs
+          path: ${{ runner.temp }}/nubara-smoke-logs
+          if-no-files-found: ignore

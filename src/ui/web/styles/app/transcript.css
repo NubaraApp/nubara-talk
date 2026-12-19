@@ -1,0 +1,151 @@
+/* La transcripción: cada frase es una tarjeta ligera, no una burbuja de chat. */
+.transcript-pane {
+  position: relative;
+  padding: 58px 44px 30px;
+  overflow-y: auto;
+  scroll-behavior: smooth;
+  background: var(--canvas);
+}
+
+.transcript {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 790px;
+  margin: 0 auto;
+}
+
+.turn {
+  position: relative;
+  width: min(100%, 690px);
+  padding: 13px 15px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: var(--them-surface);
+  transition: background .16s, border-color .16s, box-shadow .16s;
+}
+
+/* El aire separa intervenciones, no frases. El detector corta por silencio, así que una
+   misma intervención llega partida en varias frases: dándole a cada una su tarjeta
+   completa —nombre, hora y dieciocho píxeles de aire— la reunión se leía como una lista
+   de fragmentos sueltos. Apiladas se leen como un párrafo, y cada frase sigue siendo su
+   propia unidad para elegir y para preguntar. Ver ADR-046. */
+.turn:not([data-cont]) { margin-top: 14px; }
+.turn:first-child { margin-top: 0; }
+.turn[data-cont] .turn-speaker { display: none; }
+
+/* Las esquinas cuentan dónde empieza y dónde termina la tanda. */
+.turn[data-cont] {
+  border-top-left-radius: var(--radius-xs);
+  border-top-right-radius: var(--radius-xs);
+}
+
+.turn:has(+ .turn[data-cont]) {
+  border-bottom-left-radius: var(--radius-xs);
+  border-bottom-right-radius: var(--radius-xs);
+}
+
+.turn[data-track="sys"] { align-self: flex-start; }
+
+.turn[data-track="mic"] {
+  align-self: flex-end;
+  background: var(--me-surface);
+}
+
+.turn:hover { border-color: var(--border-strong); box-shadow: var(--shadow-sm); }
+
+.turn[data-selected] {
+  background: var(--them-surface-selected);
+  border-color: var(--them-border-selected);
+}
+
+.turn[data-track="mic"][data-selected] {
+  background: var(--me-surface-selected);
+  border-color: var(--me-border-selected);
+}
+
+.turn-speaker {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 4px;
+  color: var(--them);
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+
+.turn[data-track="mic"] .turn-speaker { color: var(--me); }
+
+.turn-time {
+  color: var(--subtle-foreground);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.turn-text {
+  font-size: 15px;
+  line-height: 1.55;
+  letter-spacing: -.006em;
+}
+
+.turn-translation:not(:empty) {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  color: var(--muted-foreground);
+  font-size: 13px;
+}
+
+/* Parcial: lo que el motor todavía puede corregir. */
+.turn[data-partial] .turn-text { color: var(--muted-foreground); }
+.turn[data-partial] .turn-text::after { content: " ···"; color: var(--subtle-foreground); }
+
+/* Las acciones viven encima de cada frase y aparecen al pasar el mouse. Es donde está
+   mirando el usuario: obligarlo a ir hasta un panel lateral en medio de una reunión es
+   pedirle que deje de escuchar. */
+.turn-actions {
+  position: absolute;
+  bottom: calc(100% + 4px);
+  z-index: 9;
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--radius-xs);
+  background: var(--inverted);
+  box-shadow: var(--shadow-popover);
+  opacity: 0;
+  transform: translateY(3px);
+  pointer-events: none;
+  transition: opacity .14s, transform .14s;
+}
+
+.turn[data-track="sys"] .turn-actions { left: 8px; }
+.turn[data-track="mic"] .turn-actions { right: 8px; }
+
+/* Puente invisible entre la frase y su barra: sin esto el mouse la pierde al subir. */
+.turn::before {
+  content: "";
+  position: absolute;
+  inset: -4px 0 auto;
+  height: 4px;
+}
+
+.turn:hover .turn-actions,
+.turn:focus-within .turn-actions,
+.turn-actions:hover {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+}
+
+.turn-actions .btn { font-size: 12px; }
+.turn-actions .btn[data-size="icon"] { padding-inline: 7px; font-weight: 700; }
+
+@media (max-width: 680px) {
+  .transcript-pane { padding: 30px 16px; }
+  .turn { width: 100%; }
+}

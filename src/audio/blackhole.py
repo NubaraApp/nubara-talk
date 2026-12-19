@@ -1,8 +1,13 @@
-"""Captura vía sounddevice: micrófono real y audio del sistema a través de BlackHole 2ch.
+"""Captura vía sounddevice: el micrófono real, y —camino viejo— BlackHole 2ch.
 
-Las dos pistas usan la misma clase; lo único que cambia es el dispositivo. Cada instancia
-tiene su propio InputStream, y PortAudio le da a cada uno su propio hilo de audio de alta
-prioridad. No se usa un Aggregate Device: ver ADR-003.
+Cada instancia tiene su propio InputStream, y PortAudio le da a cada uno su propio hilo
+de audio de alta prioridad. No se usa un Aggregate Device: ver ADR-003.
+
+La pista `mic` sigue viniendo de acá. La pista `sys` **ya no**: usar BlackHole obliga a
+crear un Multi-Output Device y a cambiar la salida por defecto de la Mac, que es
+exactamente lo que la app no debe hacer. El audio del sistema sale del process tap
+nativo (`swift_tap.py`). Lo que queda acá de BlackHole es para los spikes y para quien
+pase `--sys-device` a mano.
 """
 
 from __future__ import annotations
@@ -11,7 +16,6 @@ import logging
 import queue
 import threading
 import time
-import unicodedata
 from typing import Any, Iterator
 
 import numpy as np
@@ -19,6 +23,8 @@ import sounddevice as sd
 import soxr
 
 from src.audio.base import TARGET_SR, AudioChunk, AudioSource, Track
+# `list_input_devices` se reexporta: los spikes lo importan desde acá.
+from src.audio.devices import find_device, fold as _fold, list_input_devices  # noqa: F401
 
 log = logging.getLogger(__name__)
 
@@ -40,59 +46,6 @@ _MULTI_OUTPUT_HINTS = (
     "aggregate",
     "agregado",
 )
-
-
-def _fold(text: str) -> str:
-    """Minúsculas y sin acentos, para comparar nombres de dispositivo.
-
-    macOS en español los nombra `Micrófono de MacBook Pro`. Sin esto habría que escribir
-    la tilde a mano en la línea de comandos.
-    """
-    decomposed = unicodedata.normalize("NFD", text)
-    return "".join(c for c in decomposed if not unicodedata.combining(c)).casefold()
-
-
-def list_input_devices() -> list[dict[str, Any]]:
-    return [d for d in sd.query_devices() if d["max_input_channels"] > 0]
-
-
-def find_device(substr: str) -> int:
-    """Índice del dispositivo de **entrada** cuyo nombre contiene ``substr``.
-
-    Levanta RuntimeError con un mensaje accionable si no hay match o si hay varios.
-    """
-    needle = _fold(substr)
-    devices = list_input_devices()
-    matches = [d for d in devices if needle in _fold(d["name"])]
-
-    if len(matches) == 1:
-        return int(matches[0]["index"])
-
-    available = "\n".join(
-        f"    [{d['index']}] {d['name']}  ({d['max_input_channels']} ch)" for d in devices
-    )
-
-    if not matches:
-        hint = ""
-        if "blackhole" in needle:
-            hint = (
-                "\n  BlackHole no aparece como entrada. Revisá:\n"
-                "    brew install --cask blackhole-2ch\n"
-                "    sudo killall coreaudiod      # o reiniciá la Mac\n"
-                "  Si tampoco así, puede faltar el permiso de micrófono para tu terminal:\n"
-                "  Configuración del Sistema > Privacidad y seguridad > Micrófono."
-            )
-        raise RuntimeError(
-            f"No hay ningún dispositivo de entrada que contenga {substr!r}.{hint}\n"
-            f"  Entradas disponibles:\n{available}"
-        )
-
-    names = ", ".join(repr(d["name"]) for d in matches)
-    raise RuntimeError(
-        f"{substr!r} matchea varios dispositivos de entrada: {names}.\n"
-        f"  Usá una subcadena más específica.\n"
-        f"  Entradas disponibles:\n{available}"
-    )
 
 
 def check_default_output() -> str | None:

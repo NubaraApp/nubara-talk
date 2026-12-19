@@ -1,0 +1,127 @@
+/* Panel de respuestas: una pregunta por grupo, y dentro la corta y su ampliación. */
+
+/* Filtro por etiqueta. Aparece recién con dos familias distintas: con una sola, filtrar
+   no lleva a ninguna parte. */
+.answers-filters {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 7px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--muted-foreground);
+  font: inherit;
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.filter-chip:hover { border-color: var(--border-strong); }
+.filter-chip[data-active] { border-color: var(--primary); color: var(--foreground); }
+.filter-chip .tag { padding: 0; background: none; }
+.answers {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 59vh;
+  overflow-y: auto;
+}
+
+.answers:empty { display: none; }
+
+.answer-group {
+  /* `.answers` es un flex column con max-height: sin esto los grupos se encogen para
+     entrar en la caja en vez de desbordarla, el `overflow: hidden` recorta el texto y
+     el panel nunca llega a scrollear. */
+  flex: none;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+
+.answer-group[open] {
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-sm);
+}
+
+.answer-group > summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 8px;
+  padding: 10px 11px;
+  font-size: 12px;
+}
+
+.answer-group > summary:hover { background: color-mix(in srgb, var(--card) 88%, var(--foreground)); }
+
+.answer-group-number {
+  color: var(--accent-foreground);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.answer-group:not([open]) .answer-group-quote { color: var(--muted-foreground); }
+
+/* El título de un grupo que salió de una pregunta escrita es la pregunta, no el
+   fragmento: se marca para que se lea como tal y no como una cita de la reunión. */
+.answer-group-quote[data-question] { font-style: italic; }
+
+.answer-group-time { color: var(--muted-foreground); font-size: 10px; }
+
+.answer-group-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 0 9px 9px;
+}
+
+.answer {
+  padding: 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: var(--muted);
+  line-height: 1.55;
+}
+
+/* Una ampliación cuelga de otra respuesta: la barra la ata visualmente a su padre. */
+.answer[data-expanded] { border-left: 2px solid var(--primary); }
+.answer[data-fresh] { border-color: var(--accent-border); }
+
+.answer-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  flex-wrap: wrap;
+  margin-bottom: 7px;
+  padding-bottom: 7px;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted-foreground);
+  font-size: 10px;
+}
+
+.answer-meta-remote { color: #ac7350; }
+.answer-meta-template { color: var(--accent-foreground); font-weight: 700; }
+
+.answer-actions {
+  display: flex;
+  gap: 5px;
+  margin-top: 8px;
+}
+
+.answer-actions .btn { background: transparent; }
+
+/* Mientras se escribe, el texto llega crudo: se respeta el salto de línea del modelo. */
+.answer[data-pending] .prose {
+  white-space: pre-wrap;
+  color: var(--muted-foreground);
+}

@@ -266,15 +266,19 @@ se apaga solo cuando `getppid()` cambia. Verificado matando la app con `pkill`.
 
 ## ADR-019 — El frontend es HTML plano, sin bundler ni framework
 
-**Decisión:** `index.html`, `app.js` y `style.css`. Sin npm en el frontend, sin build.
+**Decisión:** módulos ES servidos tal cual, sin npm en el frontend y sin build. El
+armazón es `index.html`; lo que pinta algo vive en `components/`, las utilidades en
+`lib/` y el aspecto en `styles/`.
 
 **Motivo:** la UI son tres cosas: una lista que crece, una selección y un par de
 formularios. Un framework agregaría un paso de build, un `node_modules` y una cadena de
 dependencias más larga que todo el resto del proyecto junto. `npm` aparece una sola vez,
-para bajar el binario del CLI de Tauri.
+para bajar el binario del CLI de Tauri. Los módulos ES dan la separación en archivos sin
+pedir nada de eso a cambio.
 
-**Costo aceptado:** el estado se maneja a mano con un `Map` y `document.getElementById`.
-Si la UI crece a varias pantallas, esta decisión hay que revisarla.
+**Costo aceptado:** el estado se maneja a mano y cada componente recibe sus nodos del
+armazón. Servir por `file://` deja de funcionar: los módulos ES piden HTTP, que es lo que
+hacen Tauri y el comando del README.
 
 ---
 
@@ -288,11 +292,15 @@ el socket no es alcanzable desde afuera de la máquina.
 
 **Costo aceptado:** no se puede abrir la UI desde otro dispositivo. Es intencional.
 
+**Corrección posterior.** El socket de la ventana sigue sólo en `127.0.0.1`. Para ver
+una reunión desde otro equipo hay un segundo socket, opcional, cifrado y autenticado, que
+no expone la UI ni los controles. Ver ADR-049.
+
 ---
 
 ## ADR-021 — La captura nativa sólo funciona lanzada desde la app
 
-**Decisión:** el process tap de F4 se usa desde `nubara-talk.app` instalada en
+**Decisión:** el process tap de F4 se usa desde `Nubara Talk.app` instalada en
 `/Applications`. Desde una terminal no se usa: se deja `BlackHoleSource`.
 
 **Motivo:** no es una preferencia, es cómo funciona el permiso. El mismo binario del
@@ -680,3 +688,337 @@ el nuevo como salida.
 cerrada hay que renombrar `data/granola.sqlite` y sus archivos `-wal` y `-shm`. Sin eso
 la app arranca contra una base vacía y las reuniones anteriores parecen desaparecidas,
 aunque siguen en el disco.
+
+---
+
+## ADR-038 — Los componentes siguen la filosofía de shadcn/ui, sin la librería
+
+**Decisión:** los tokens de diseño son variables CSS semánticas en `styles/tokens.css`;
+cada primitiva es un archivo propio con su CSS al lado, y las variantes viajan en
+atributos (`data-variant`, `data-size`) en vez de en clases sueltas. El código es del
+proyecto: no hay dependencia que actualizar.
+
+**Motivo:** es lo que hace shadcn/ui —copiar el componente al repo en vez de instalarlo—
+y es lo único de esa filosofía que se puede sostener sin React ni Tailwind. Ningún
+componente escribe un color literal, así que el tema oscuro es la lista de tokens otra
+vez y nada más.
+
+**Costo aceptado:** no se pueden pegar componentes de shadcn/ui tal cual; hay que
+traducirlos a un nodo del DOM y una hoja de estilos. A cambio, agregar una variante es
+una regla de CSS y no una cadena de clases repetida en cada uso.
+
+---
+
+## ADR-039 — Una barra por reunión: recetas de un clic y un campo para preguntar
+
+**Decisión:** la reunión tiene al pie una sola barra con las recetas —las plantillas de
+`config/prompts.yaml`— y un campo de texto libre. Las recetas corren sobre las frases
+elegidas; lo escrito a mano va por la plantilla `pregunta_libre`, la única que recibe
+`{pregunta}`. Sin frases elegidas, la pregunta va sobre la reunión: el sidecar arma el
+fragmento con la transcripción y, si no entra en una pasada, manda el último tramo.
+
+**Motivo:** antes sólo se podía pedir lo que tenía botón, y la barra aparecía recién al
+elegir una frase. Toda pregunta que no fuera una de las cinco plantillas no tenía dónde
+escribirse, y la ventana no mostraba nada que invitara a pedir algo hasta que uno
+descubría que había que seleccionar primero. Con el campo siempre a la vista, la reunión
+se usa como un chat sobre lo que se está diciendo, que es lo que uno hace con la
+transcripción abierta al lado.
+
+**Descartado:** un panel de chat aparte, con su propio historial. Habría duplicado el
+panel de respuestas, que ya guarda cada pedido con su fragmento y su ampliación; una
+pregunta escrita es una respuesta más y entra en la misma tabla, con la pregunta guardada
+al lado para que el grupo se titule con ella al reabrir la reunión.
+
+**Costo aceptado:** la barra ocupa lugar al pie aunque no se use, y una pregunta sin
+selección sobre una reunión larga se contesta sobre el último tramo y no sobre el todo —
+para eso está el resumen, que sí trabaja por tramos.
+
+---
+
+## ADR-040 — Cada respuesta lleva la etiqueta de su plantilla
+
+**Decisión:** cada plantilla declara `etiqueta:` en `config/prompts.yaml` —respuesta,
+ampliación, traducción, explicación, resumen, pregunta o título— y la ventana la pinta
+en cada tarjeta, con un color por familia. Con dos familias o más aparece una fila de
+filtros arriba del panel.
+
+**Motivo:** el panel guarda todo lo que se pidió en la reunión (ADR-028) y en una reunión
+larga son diez o quince tarjetas del mismo tamaño y el mismo tono. Buscar la traducción
+que se pidió hace veinte minutos obligaba a leerlas. La etiqueta la sabe la plantilla, no
+la tarjeta: es el único lugar donde ya está escrito qué hace cada prompt.
+
+**Descartado:** deducirla del nombre de la plantilla en el frontend. Habría atado la
+ventana a los ids del YAML, y agregar un prompt nuevo la habría dejado sin etiqueta o con
+una equivocada. El nombre visible de cada etiqueta sí vive en la ventana: es texto de la
+interfaz, y el YAML sólo declara la familia.
+
+**Costo aceptado:** la lista de etiquetas está en tres lados —el validador de
+`prompts.py`, el nombre en `components/ui/tag.js` y el color en `tokens.css`—, así que
+una familia nueva toca los tres. A cambio, ninguna es inventada en tiempo de ejecución:
+una etiqueta mal escrita hace fallar la carga del YAML en vez de pintar un color de más.
+
+---
+
+## ADR-041 — Los idiomas se eligen de a pares, y detectar se fija a los dos turnos
+
+**Decisión:** `Ajustes` tiene un solo control de idiomas con los pares de siempre
+—detectar, `ellos inglés · vos español`, los dos en uno— y esconde los dos desplegables
+por pista detrás de `elegir uno por uno…`. El valor de fábrica es detectar los dos. Con
+una pista en detectar, el motor la deja a criterio de Whisper turno a turno hasta que dos
+finales de más de 1,5 s coinciden; ahí fija ese idioma para el resto de la reunión y avisa
+por el WebSocket (`language`).
+
+**Motivo:** los dos desplegables por pista pedían dos decisiones para algo que en una
+reunión se sabe de una —"esta es en inglés"—, y el valor de fábrica mentía: decía "yo
+hablo español" en la máquina de cualquiera. Detectar sin fijar tampoco alcanzaba: Whisper
+detecta sobre cada turno por separado, y sobre un "sí" o un "ajá" acierta poco, así que la
+transcripción salía con frases sueltas en el idioma equivocado. Dos finales largos
+seguidos que coinciden son evidencia suficiente, y de paso el modelo se ahorra el paso de
+detección en todos los turnos que siguen.
+
+**Descartado:** detectar una vez sobre el primer turno y listo. El primer turno de una
+reunión suele ser "hola, ¿me escuchan?", y una sola muestra corta es justo la que peor
+detecta. También se descartó re-detectar toda la reunión: una reunión que cambia de idioma
+a la mitad existe, pero es rara, y a cambio de cubrirla se paga inestabilidad en todas las
+demás.
+
+**Costo aceptado:** una reunión que arranca en un idioma y sigue en otro queda fijada en
+el primero; hay que elegir el par a mano. Y los dos primeros turnos de cada pista se
+transcriben sin idioma fijo, así que pueden salir mal.
+
+## ADR-042 — La app no crea dispositivos de audio: usa los que la Mac ya tiene
+
+**Decisión:** la captura de la app es siempre el process tap nativo, colgado del
+dispositivo de salida que el sistema ya tiene puesto, dentro de un agregado **privado**
+que no aparece en Ajustes de Sonido ni en Audio MIDI Setup y que muere con el proceso. El
+micrófono es la entrada por defecto del sistema; si esa entrada es un loopback o un
+agregado (BlackHole, Loopback, un Multi-Output), se saltea y se usa el primer micrófono
+real, avisando por qué. Si la salida por defecto cambia en medio de la reunión, el helper
+rehace el agregado sobre la nueva. La app no crea, no borra y no cambia por defecto
+ningún dispositivo de la máquina. Se fue la casilla `captura nativa`: ya no hay dos
+caminos que elegir.
+
+**Motivo:** el camino de BlackHole obligaba a instalar un driver, crear un Multi-Output
+Device y **dejarlo como salida por defecto de la Mac**. Eso deja basura visible en los
+ajustes del usuario, le rompe las teclas de volumen y se desarma solo cada vez que
+enchufa auriculares. Peor: `scripts/make_multioutput.swift` cambiaba la salida por
+defecto, y el instalador de BlackHole termina dejándolo como **entrada** por defecto, así
+que la pista `mic` grababa el audio del sistema en vez del micrófono y todo salía
+duplicado. Una app de reuniones no debe reconfigurar el audio de la máquina: detecta lo
+que hay puesto y graba de ahí.
+
+**Descartado:** dejar la casilla `captura nativa` con BlackHole como valor de fábrica. Un
+camino que sólo funciona si el usuario mantiene a mano una configuración global frágil no
+es un valor de fábrica, es una trampa. `BlackHoleSource` queda para los spikes de
+terminal, que no tienen identidad de app y por eso no pueden usar el tap (ADR-021).
+
+**Costo aceptado:** el process tap pide macOS 14.4+ y el permiso de grabación de audio
+del sistema, y sólo anda lanzando la app desde `/Applications`. Y si la salida cambia a
+un dispositivo con otra frecuencia de muestreo, el helper reajusta con interpolación
+lineal en vez de rehacer la cabecera del protocolo: peor calidad en ese tramo, a cambio
+de no cortar la sesión.
+
+## ADR-043 — El sidecar se arregla el PATH al arrancar
+
+**Decisión:** al iniciar, el sidecar completa su `PATH` con el del shell de login
+(`$SHELL -lc 'printf %s "$PATH"'`) y con los lugares donde de hecho se instalan estas
+herramientas: `/opt/homebrew/bin`, `/usr/local/bin`, `~/.local/bin`, `~/.cargo/bin`.
+Vive en `src/llm/paths.py` y se llama una sola vez, desde `Hub.__init__`.
+
+**Motivo:** lanzada desde el Finder, la app no hereda el entorno del shell sino el de
+launchd: `/usr/bin:/bin:/usr/sbin:/sbin` y nada más. `ollama` está en `/usr/local/bin` y
+`claude` en `~/.local/bin`, así que `shutil.which` no encontraba ninguno de los dos y la
+ventana decía *"Ninguna CLI de cli.candidatos está instalada. Probé: ollama (ollama),
+ollama-razonando (ollama), claude (claude)"* con las dos instaladas y andando. Desde una
+terminal funcionaba, empaquetada no: el peor tipo de bug, porque el mensaje acusaba a la
+configuración y el problema era del entorno.
+
+**Descartado:** poner rutas absolutas en el catálogo. Funciona en un equipo y se rompe en
+el siguiente, y obliga al usuario a saber dónde quedó instalado cada binario. También se
+descartó lanzar el sidecar desde un shell de login en `main.rs`: mete un proceso de más en
+el medio y el `kill` al cerrar ya no llega al Python.
+
+**Costo aceptado:** el arranque paga hasta cuatro segundos si el `.zshrc` del usuario es
+lento, una sola vez y en el peor caso. Y un `PATH` armado a mano puede incluir un
+directorio que el usuario había sacado a propósito.
+
+## ADR-044 — Un modelo es un tipo, no solamente una CLI
+
+**Decisión:** el catálogo de modelos deja de ser una lista de comandos y pasa a ser una
+lista de modelos con `tipo`: `cli` (subprocess, como siempre), `ollama` (la API del
+demonio), `openai` (cualquier servidor con esa API: LM Studio, llama.cpp, vLLM, OpenAI,
+Groq, OpenRouter, DeepSeek…) y `anthropic`. Vive en `config/modelos.yaml`, que **escribe
+la ventana** desde Ajustes ▸ Modelos: se ve el estado real de cada uno, se baja el que
+falta, se precarga el que está frío y se agrega uno nuevo desde un preajuste. Lo que había
+en `cli.candidatos` se migra solo la primera vez, y los `ollama run X` se convierten a
+tipo `ollama`.
+
+**Motivo:** ADR-008 eligió la CLI para no manejar claves ni gastar créditos, y sigue
+siendo el camino por defecto —local primero, ADR-012—, pero no alcanzaba para dos cosas
+que sí se piden. Una: hay modelos locales que no traen CLI, y por CLI la app no puede
+saber si el modelo está bajado, bajarlo ni dejarlo caliente. Dos: sin poder conectar una
+API, cambiar de modelo significaba editar YAML a mano y reiniciar. El error de "no hay
+CLI" no ofrecía ninguna salida desde la ventana; ahora abre el panel donde se arregla.
+
+Va en `config/modelos.yaml` y no en `config/prompts.yaml` porque ese archivo está lleno de
+comentarios que explican por qué cada plantilla dice lo que dice, y reescribirlo desde la
+ventana los borraría.
+
+**Claves:** no van al repo. Viven en `~/.config/nubara-talk/claves.json` con permisos
+0600, y si la variable de entorno correspondiente ya está exportada, esa gana. La ventana
+nunca recibe el valor de una clave: sabe si está puesta y de dónde salió.
+
+**Descartado:** una librería por proveedor. La llamada es un POST con streaming; `urllib`
+alcanza y no suma dependencias. También se descartó que la ventana hable HTTP directo con
+ollama: la CSP de Tauri sólo permite el WebSocket del sidecar, y así el catálogo y las
+claves quedan de un solo lado.
+
+**Costo aceptado:** con un modelo remoto el fragmento de la reunión sale de la máquina.
+Por eso cada modelo dice `local` o `remoto` en el desplegable y en el panel, y la lista
+sigue arrancando por uno local.
+
+---
+
+## ADR-045 — Arrancar la captura avisa en cada paso y no espera para siempre
+
+**Decisión:** `start_capture` emite un `status` antes de cada paso (modelo, traductor,
+abrir las pistas, arrancar la captura) y corre cada paso del audio con límite de tiempo.
+Si un paso no vuelve, la reunión falla con un error que dice cuál fue y qué hacer, en vez
+de quedarse callada. El intento siguiente falla al toque, porque el hilo trabado se quedó
+con el lock y esperarlo sería colgarse otra vez, en silencio.
+
+**Motivo:** CoreAudio se traba cada tanto adentro de `Pa_StartStream`, esperando un mutex
+del HAL que no se suelta nunca —visto en un `sample` del sidecar, con el hilo parado en
+`HALB_IOThread::StartAndWaitForState`—. Como `start_capture` corría entero en un hilo y
+recién avisaba al final, la ventana quedaba en "arrancando…" sin error, sin estado y sin
+forma de saber si la app seguía viva. El diagnóstico no estaba en el código: había que
+samplear el proceso. Eso es un bug de la app, no del sistema operativo.
+
+Por la misma razón `stop_capture` contesta siempre, incluso cuando no había nada
+corriendo: una ventana con la vista vieja pidiendo parar se quedaba esperando un `state`
+que nunca llegaba.
+
+**Descartado:** matar el hilo trabado. En Python no se puede, y forzarlo desde CoreAudio
+tampoco: el mutex que espera es del HAL. Se lo abandona como hilo demonio y se avisa que
+hay que reiniciar. Tampoco se reintenta solo: si el HAL quedó trabado, reintentar traba
+otro hilo más.
+
+**Costo aceptado:** el límite es de 30 s porque lo único que legítimamente tarda ahí es
+el permiso de micrófono, que lo contesta una persona. A los 6 s la ventana lo dice, para
+que la espera no parezca un cuelgue.
+
+---
+
+## ADR-046 — El aire de la transcripción separa intervenciones, no frases
+
+**Decisión:** el detector cierra un turno con 800 ms de silencio, no con 400, y la ventana
+apila las frases seguidas de la misma pista como una sola intervención: una sola vez quién
+habla y a qué hora, y 4 px entre frase y frase en lugar de 18. La tanda se corta cuando
+habla la otra pista, cuando hay más de 20 s de silencio o cuando la tanda ya lleva 60 s
+—para que la hora vuelva a estar a la vista en un monólogo largo—.
+
+**Motivo:** medido sobre 408 pares de turnos consecutivos de la misma pista en reuniones
+reales guardadas, el silencio entre dos tramos de la misma frase tiene mediana 0.88 s. Con
+el corte en 400 ms, el 25 % de los turnos quedaba en tres palabras o menos: la
+transcripción se leía como una lista de fragmentos sueltos —"en", "de los materiales de
+allá"— y seguir a quien hablaba costaba. Los 800 ms fusionan el 46 % de esos cortes.
+
+Lo visual es la otra mitad del problema y es la que se puede arreglar sin tocar nada del
+audio: aunque el corte sea correcto, una tarjeta completa por frase —nombre, hora y aire—
+convierte una intervención en ocho bloques.
+
+**Descartado:** unir los turnos en la base o en el sidecar. Cada turno es la unidad que se
+elige, que se le manda al LLM y que la traducción pisa por índice; fusionarlos obligaría a
+rehacer las tres cosas para resolver algo que es de lectura. Agrupar en la ventana deja
+cada frase seleccionable por separado.
+
+**Costo aceptado:** el `final` de cada turno llega 400 ms más tarde. No se nota porque los
+parciales siguen apareciendo cada 2.5 s (ADR-011). Y con turnos más largos, el corte
+forzado a los 15 s cae más seguido; ese sí puede partir una palabra, pero queda dentro de
+la tanda y se lee corrido.
+
+---
+
+## ADR-047 — La sesión abierta se vigila desde el sidecar, no desde la ventana
+
+**Decisión:** mientras hay captura, un hilo por sesión mira cada 15 s cuánto hace que no
+llega un resultado del motor. Cada 30 min recuerda que se sigue grabando (`escuchando`).
+A mitad del plazo de inactividad avisa que nadie habla (`inactividad`, estado `aviso`), y
+al cumplirse el plazo para la captura sola (estado `parando`). El plazo lo elige el
+usuario en Ajustes ▸ "Parar si nadie habla" —20 min de fábrica, "nunca" desactiva sólo el
+corte, no el aviso— y viaja en el mensaje de arranque.
+
+**Motivo:** el micrófono abierto no se ve. La reunión termina, la ventana queda atrás de
+otra cosa y la captura sigue grabando silencio durante horas: gasta batería y CPU, y deja
+la transcripción llena de ruido de oficina que después el resumen tiene que atravesar.
+
+**Descartado:** vigilar desde la ventana con un `setInterval`. La ventana puede estar
+cerrada, minimizada o dormida —y ahí es justo cuando el olvido pasa—; el sidecar es el
+que tiene el micrófono, y es el único que puede soltarlo. Tampoco se mide el silencio con
+el nivel de audio: el motor ya decide qué es voz, y usar su último resultado no agrega
+ningún camino nuevo que pueda equivocarse distinto.
+
+**Costo aceptado:** el reloj del silencio arranca con el último resultado del motor, así
+que una reunión de escucha —una charla donde uno no habla ni le llega audio del sistema—
+se corta como si se hubiera olvidado. Por eso el aviso llega a mitad de camino y no
+encima del corte: volver a hablar lo cancela, y "nunca" está a un clic.
+
+---
+
+## ADR-048 — Parar la reunión pide el resumen
+
+**Decisión:** cuando la captura pasa de corriendo a parada, la ventana pide sola el
+resumen de esa reunión. Vale igual si paró el botón o si paró el vigía por inactividad.
+No se pide si la pantalla ya está mirando otra reunión, si hay un resumen escribiéndose o
+si no se transcribió nada. Se apaga en Ajustes ▸ "Resumir al parar".
+
+**Motivo:** parar es el final de la reunión, y después de parar el resumen se pide
+siempre. Era un clic más en el único momento en que uno ya se está yendo: el resumen
+tarda minutos y arrancaba tarde, cuando la ventana ya estaba cerrada.
+
+**Descartado:** dispararlo desde `stop_capture`, del lado del sidecar. El resumen necesita
+lo que sabe la ventana —el idioma de la respuesta, las instrucciones, qué CLI contesta—, y
+el sidecar tendría que guardarse una copia de esos ajustes para poder pedirlo. Con el
+`state` que ya vuelve al parar alcanza, y el camino del resumen sigue siendo uno solo.
+
+**Costo aceptado:** parar gasta una llamada al LLM aunque uno no vaya a leer el resumen.
+Es la casilla de Ajustes lo que lo evita. Y sobre una reunión sin nada transcrito no se
+pide nada: ahí el sidecar sólo devolvería un error.
+
+---
+
+## ADR-049 — Enlace LAN: un visor de sólo lectura por WebSocket cifrado
+
+**Decisión:** un equipo anfitrión puede compartir sus reuniones con un equipo visor de
+la misma red. `python -m src.ui.lan <IPv4 privada>` genera en `data/lan/` un certificado
+EC autofirmado y `pair.json` con la URL `wss://IP:puerto`, la huella SHA-256 del
+certificado y un token aleatorio. Ese archivo se copia al visor como
+`data/lan/viewer.json`. Con `pair.json` el anfitrión abre un segundo socket TLS en esa IP,
+aparte del de `127.0.0.1`. Con `viewer.json` el sidecar del visor no carga motor ni base:
+hace de puente entre su ventana local y el anfitrión (`mirror`).
+
+**Seguridad:**
+- El visor fija el certificado: compara la huella antes de mandar nada, así que el token
+  nunca viaja a un servidor que no sea el anfitrión.
+- El primer mensaje tiene que ser el token, en menos de 5 s, comparado en tiempo
+  constante. Si no, se cierra con 1008.
+- El visor sólo puede pedir `sessions`, `transcript`, `answers` y `search`. Cualquier
+  otro tipo cierra la conexión. El puente ya lo filtra, y el anfitrión lo vuelve a
+  comprobar porque es el único que puede hacer cumplir la regla.
+- Al visor sólo llegan los eventos de `SHARED_EVENTS`: no ve catálogo de prompts,
+  modelos, claves ni progreso de descargas.
+- `data/lan/` y sus archivos quedan legibles sólo para el usuario: bits POSIX en macOS,
+  ACL con `icacls` en Windows, donde `chmod` no alcanza.
+
+**Fallos visibles:** un `viewer.json` roto o incompleto no tumba el sidecar; la ventana
+entra en modo visor y dice por qué no conecta. Si el anfitrión no puede abrir el socket
+LAN (típicamente porque la IP del archivo cambió por DHCP), lo anota en el log y se lo
+avisa a cada ventana que se conecta.
+
+**Descartado:** escuchar en `0.0.0.0` con el socket de siempre. Expone los controles
+(arrancar, preguntar al LLM, bajar modelos) a toda la red, y obliga a meter
+autenticación en el camino local, que hoy no la necesita.
+
+**Costo aceptado:** el emparejamiento es a mano —copiar un archivo— y la IP queda fija
+en él. Regenerar el enlace cambia el token e invalida al visor anterior. No hay
+descubrimiento automático ni más de un anfitrión por visor.

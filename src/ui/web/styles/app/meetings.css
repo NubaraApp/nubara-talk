@@ -1,0 +1,119 @@
+/* Pantalla de inicio: las reuniones que ya hay, agrupadas por día. */
+.home {
+  flex: 1;
+  min-height: 0;
+  padding: 55px 34px 70px;
+  overflow-y: auto;
+  background: var(--canvas);
+}
+
+.home-inner { max-width: 830px; margin: 0 auto; }
+
+.home-header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 27px;
+}
+
+.home-header h1 {
+  flex: 1;
+  margin: 0;
+  font-family: ui-serif, Georgia, "Times New Roman", serif;
+  font-size: 34px;
+  font-weight: 450;
+  letter-spacing: -.045em;
+}
+
+.home-header .input { width: 240px; }
+
+/* Aviso de que hay algo grabando ahora mismo, con la puerta de vuelta a la reunión. */
+.live-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 22px;
+  padding: 12px 13px;
+  border: 1px solid var(--destructive-border);
+  border-radius: var(--radius);
+  background: var(--destructive-soft);
+}
+
+.live-banner-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.meeting-list { display: flex; flex-direction: column; }
+
+.meeting-day {
+  margin: 25px 0 6px;
+  padding-left: 10px;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.meeting-day:first-child { margin-top: 0; }
+
+.meeting {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 13px;
+  padding: 12px 11px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.meeting:hover {
+  border-color: var(--border);
+  background: var(--card);
+  box-shadow: var(--shadow-sm);
+}
+
+.meeting-icon {
+  position: relative;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--muted);
+}
+
+.meeting-icon::after {
+  content: "";
+  position: absolute;
+  inset: 9px 8px;
+  border-top: 2px solid var(--muted-foreground);
+  border-bottom: 2px solid var(--muted-foreground);
+}
+
+.meeting-name { font-weight: 550; }
+
+.meeting small,
+.meeting-time { color: var(--muted-foreground); font-size: 11px; }
+
+.meeting-time { white-space: nowrap; }
+
+.meeting[data-recording] .meeting-icon {
+  border-color: var(--destructive-border);
+  background: var(--destructive-soft);
+}
+
+.meeting[data-recording] small { color: var(--destructive); }
+
+.home-empty {
+  margin-top: 14vh;
+  color: var(--muted-foreground);
+  text-align: center;
+}
+
+@media (max-width: 680px) {
+  .home { padding: 35px 18px; }
+  .home-header { align-items: stretch; flex-direction: column; }
+  .home-header .input { width: 100%; }
+}

@@ -143,15 +143,19 @@ def main() -> int:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
 
+    def _destino(spec) -> str:
+        """Cómo se alcanza el modelo: el comando si es CLI, el modelo y el servidor si no."""
+        return " ".join(spec.command) if spec.tipo == "cli" else f"{spec.tipo}:{spec.modelo}"
+
     if args.list_prompts:
         print(f"Plantillas en {args.config}:\n")
         for tpl in config.prompts.values():
             print(f"  {tpl.id:16s} {tpl.nombre} — {tpl.descripcion}")
-        print("\nCLIs configuradas:")
+        print("\nModelos configurados:")
         for spec in config.candidates:
-            mark = "instalada" if available(spec) else "no está"
+            mark = "listo" if available(spec) else "no está listo"
             where = "local" if spec.local else "remota"
-            print(f"  {spec.id:16s} {' '.join(spec.command)}  [{where}, {mark}]")
+            print(f"  {spec.id:16s} {_destino(spec)}  [{where}, {mark}]")
         return 0
 
     if args.prompt not in config.prompts:
@@ -199,7 +203,7 @@ def main() -> int:
         return 2
 
     where = "local, no sale de la máquina" if spec.local else "remota, sale al proveedor"
-    print(f"\n  CLI: {spec.id} ({' '.join(spec.command)}) — {where}")
+    print(f"\n  modelo: {spec.id} ({_destino(spec)}) — {where}")
     print("  esperando respuesta...\n", flush=True)
 
     failed_reason = None

@@ -1,16 +1,17 @@
-# Configuración del puente LLM (F2).
+# Las plantillas de prompts (F2).
 #
-# El LLM se invoca por CLI, con subprocess. Sin claves de API acá ni en ningún otro lado
-# del repo: se usa la CLI que ya tenés autenticada. Ver ADR-008.
-#
-# PRIVACIDAD: el fragmento de transcripción se le manda a la CLI que elijas. Con `ollama`
-# no sale de la máquina. Con `claude` viaja al proveedor. Si las reuniones son sensibles,
-# poné una CLI local primero en la lista.
+# PRIVACIDAD: el fragmento de transcripción se le manda al modelo que elijas. Con uno
+# local no sale de la máquina; con uno remoto viaja al proveedor. Si las reuniones son
+# sensibles, dejá uno local primero en la lista.
 
 version: 1
 
+# El catálogo de modelos se mudó a `config/modelos.yaml`, que edita la ventana desde
+# Ajustes ▸ Modelos: ahí se ve el estado de cada uno, se baja el que falta y se conecta
+# otro local o por API. Ver ADR-044. Lo de acá abajo queda sólo como valor de fábrica: se
+# migra solo la primera vez, si `modelos.yaml` todavía no existe, y después no se lee más.
 cli:
-  # Se prueban en orden. Se usa la primera que esté instalada y responda.
+  # Se prueban en orden. Se usa el primero que esté listo.
   candidatos:
     # El orden importa: se usa la primera instalada. Local primero, por privacidad.
     #
@@ -43,7 +44,8 @@ cli:
 #   {instrucciones}  lo que el usuario escribió en el cuadro de la ventana: quién es,
 #                    en qué situación está y cómo quiere que le contesten. Llega ya
 #                    formateado, o vacío; la plantilla sólo tiene que dejarle un renglón
-#   {idioma}     idioma en el que se quiere la salida
+#   {idioma}         idioma en el que se quiere la salida
+#   {pregunta}       lo que el usuario escribió a mano en la barra de la reunión
 #
 # Cualquier otro marcador entre llaves hace fallar la carga: es un typo, no una feature.
 
@@ -53,6 +55,7 @@ cli:
 prompts:
   - id: responder
     corto: Responder
+    etiqueta: respuesta
     idioma: fragmento
     # Apenas termina esta, la ventana pide la ampliación sola.
     ampliar_con: ampliar
@@ -71,6 +74,7 @@ prompts:
 
   - id: ampliar
     idioma: fragmento
+    etiqueta: ampliacion
     # Acá sí conviene que razone: es la respuesta que se pide cuando hay tiempo.
     cli: ollama-razonando
     corto: Ampliar
@@ -96,6 +100,7 @@ prompts:
 
   - id: traducir_bien
     idioma: propio
+    etiqueta: traduccion
     corto: Traducir
     nombre: Traducir con cuidado
     descripcion: Traducción de calidad, más lenta que la del subtitulado en vivo.
@@ -107,6 +112,7 @@ prompts:
 
   - id: aclarar
     idioma: propio
+    etiqueta: explicacion
     corto: Explicar
     nombre: Explicar qué quisieron decir
     descripcion: Desambigua jerga, siglas o una frase confusa.
@@ -121,6 +127,7 @@ prompts:
 
   - id: resumir
     idioma: propio
+    etiqueta: resumen
     corto: Resumir
     nombre: Resumir lo hablado
     descripcion: Resume el tramo seleccionado en puntos.
@@ -130,6 +137,29 @@ prompts:
 
       {fragmento}
 
+  # La pregunta escrita a mano. Es la única plantilla que recibe `{pregunta}`: el texto
+  # sale de la barra de la reunión, no de un botón. Sin frases elegidas, el sidecar le
+  # pasa la reunión entera como fragmento.
+  - id: pregunta_libre
+    idioma: propio
+    etiqueta: pregunta
+    corto: Preguntar
+    nombre: Preguntar lo que sea
+    descripcion: Contesta una pregunta escrita a mano sobre lo que se dijo.
+    plantilla: |
+      {instrucciones}
+      Contexto de la reunión:
+      {contexto}
+
+      Esto es lo que se dijo:
+      {fragmento}
+
+      Contestá en {idioma} esta pregunta sobre lo anterior:
+      {pregunta}
+
+      Si lo que se dijo no alcanza para contestar, decilo en un renglón en vez de
+      inventar. Sin preámbulo ni comentarios sobre la tarea.
+
   # ------------------------------------------------------------------ fin de reunión
   # Estas dos corren sobre la conversación entera, no sobre una selección. Por eso
   # `alcance: sesion`: así no aparecen como botón encima de cada frase.
@@ -137,6 +167,9 @@ prompts:
   - id: resumen_parte
     alcance: sesion
     idioma: propio
+    etiqueta: resumen
+    # Paso interno del resumen largo: no se ofrece suelto en el menú de recetas.
+    oculto: true
     corto: Tramo
     nombre: Resumir un tramo de la reunión
     descripcion: Paso intermedio, cuando la reunión no entra de una en el contexto.
@@ -152,6 +185,7 @@ prompts:
   - id: resumen_reunion
     alcance: sesion
     idioma: propio
+    etiqueta: resumen
     # Un resumen se pide una vez, al final. Acá el tiempo importa menos que la calidad.
     cli: ollama-razonando
     corto: Resumen
@@ -194,6 +228,9 @@ prompts:
   - id: titulo_reunion
     alcance: sesion
     idioma: propio
+    etiqueta: titulo
+    # Lo dispara el resumen apenas termina; nadie lo pide a mano.
+    oculto: true
     corto: Título
     nombre: Título de la reunión
     descripcion: Nombra la reunión en pocas palabras, a partir del resumen ya escrito.

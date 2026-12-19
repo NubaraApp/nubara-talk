@@ -46,7 +46,10 @@ parlantes, así que ambas pistas transcribieron el mismo discurso.
 Seleccionar un fragmento de la transcripción, elegir un prompt de `config/prompts.yaml`,
 invocar la CLI del LLM por `subprocess` y mostrar la respuesta.
 
-**Sin claves de API en el repo.** Se usa la CLI ya autenticada del usuario.
+**Sin claves de API en el repo.** Se usa la CLI ya autenticada del usuario. Desde ADR-044
+el catálogo también acepta modelos por HTTP —ollama, cualquier servidor con la API de
+OpenAI, Anthropic— y se edita desde Ajustes ▸ Modelos; las claves viven en
+`~/.config/nubara-talk/claves.json`, nunca en el repo.
 
 **Criterios de salida — cumplidos el 2026-08-18:**
 

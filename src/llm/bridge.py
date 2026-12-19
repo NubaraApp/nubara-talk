@@ -1,21 +1,27 @@
-"""Puente al LLM por CLI.
+"""Puente al LLM.
 
-Se invoca por `subprocess`, no por API HTTP: así no consume créditos y el repo no maneja
-ninguna clave. Ver ADR-008.
+Reparte según el tipo de modelo: las CLI se invocan por `subprocess` con el prompt por
+stdin —sin claves, usando la sesión que el usuario ya tiene abierta, ADR-008— y todo lo
+demás va por HTTP, en `providers.py`. Ver ADR-044.
+
+Las CLI siguen primeras en el catálogo por defecto: es el camino que no maneja ninguna
+clave. Pero ya no es el único, porque no todos los modelos traen CLI.
 """
 
 from __future__ import annotations
 
 import logging
 import re
-import shutil
 import subprocess
 import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from src.llm.prompts import CliSpec
+from src.llm import providers
+from src.llm.models import CliSpec
+from src.llm.paths import ensure_path, which
+from src.llm.providers import LlmError, NoModelReady, NotAuthenticated
 
 log = logging.getLogger(__name__)
 
@@ -27,12 +33,9 @@ _ANSI = re.compile(r"\x1b\[[0-9;?]*[a-zA-Z]|\x1b\][^\x07]*\x07|\x1b[=>]")
 _AUTH_HINTS = ("not logged in", "please run /login", "unauthorized", "not authenticated")
 
 
-class LlmError(RuntimeError):
-    pass
-
-
-class NotAuthenticated(LlmError):
-    pass
+# Los errores viven en `providers`, donde también se levantan las llamadas HTTP. Se
+# reexportan acá porque este sigue siendo el módulo que todo el resto importa.
+__all__ = ["LlmCli", "LlmError", "LlmResponse", "NoModelReady", "NotAuthenticated", "available", "pick"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,7 +53,9 @@ def _clean(raw: str) -> str:
 
 
 def available(spec: CliSpec) -> bool:
-    return shutil.which(spec.command[0]) is not None
+    """Si el modelo puede contestar ahora mismo: binario instalado, servidor prendido,
+    modelo bajado, clave puesta. Lo decide `providers.status`, que sabe de cada tipo."""
+    return providers.ready(spec)
 
 
 class LlmCli:
@@ -68,10 +73,20 @@ class LlmCli:
         Si se pasa `on_chunk`, se llama con cada trozo nuevo de texto a medida que sale.
         La respuesta completa tarda lo mismo, pero se puede empezar a leer antes.
         """
-        if not available(self.spec):
+        if self.spec.tipo != "cli":
+            # Todo lo que no es un binario va por HTTP: ollama, cualquier servidor con la
+            # API de OpenAI, Anthropic. El streaming se ve igual del lado de la ventana.
+            t0 = time.monotonic()
+            texto = providers.run(self.spec, prompt, on_chunk, self.timeout_s)
+            return LlmResponse(
+                cli_id=self.spec.id, text=texto, elapsed=time.monotonic() - t0
+            )
+
+        ensure_path()
+        if which(self.spec.binario) is None:
             raise LlmError(
-                f"{self.spec.command[0]!r} no está instalado o no está en el PATH.\n"
-                f"  Configurá otra CLI en config/prompts.yaml, en cli.candidatos."
+                f"{self.spec.binario!r} no está instalado o no está en el PATH.\n"
+                f"  Elegí o agregá otro modelo en Ajustes ▸ Modelos."
             )
 
         t0 = time.monotonic()
@@ -116,7 +131,7 @@ class LlmCli:
             proc.wait(timeout=5)
             raise LlmError(
                 f"{self.spec.id}: no respondió en {self.timeout_s:.0f} s. "
-                f"Subí cli.timeout_s en config/prompts.yaml, o usá un modelo más chico."
+                f"Subí el tiempo de espera en Ajustes ▸ Modelos, o usá un modelo más chico."
             ) from exc
         finally:
             drain.join(timeout=2)
@@ -157,5 +172,12 @@ def pick(candidates: tuple[CliSpec, ...], prefer: str | None = None) -> CliSpec:
         if available(spec):
             return spec
 
-    known = ", ".join(f"{c.id} ({c.command[0]})" for c in candidates)
-    raise LlmError(f"Ninguna CLI de cli.candidatos está instalada. Probé: {known}")
+    # Ninguno está listo: el mensaje dice qué le falta a cada uno, no sólo que fallaron.
+    # Antes decía "ninguna CLI está instalada" incluso cuando estaban las dos y lo que
+    # faltaba era el PATH, y no había desde dónde arreglarlo. Ver ADR-043.
+    detalle = "\n".join(f"  · {c.etiqueta}: {providers.status(c).detalle or 'no está listo'}" for c in candidates)
+    raise NoModelReady(
+        "Ningún modelo está listo para contestar:\n"
+        f"{detalle}\n"
+        "Abrí Ajustes ▸ Modelos para bajarlo, prender el servidor o agregar otro."
+    )

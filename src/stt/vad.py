@@ -68,12 +68,19 @@ class TurnDetector:
         session_start: float,
         model: torch.nn.Module | None = None,
         threshold: float = 0.5,
-        min_silence_ms: float = 400.0,
+        min_silence_ms: float = 800.0,
         min_speech_ms: float = 200.0,
         pad_ms: float = 200.0,
         max_turn_s: float = 15.0,
         partial_every_s: float = 2.5,
     ) -> None:
+        # `min_silence_ms` es cuánto silencio cierra un turno, y de él sale lo picada que
+        # queda la transcripción. Medido sobre 408 pares de turnos seguidos de la misma
+        # pista en reuniones reales, el silencio entre dos tramos de la misma frase tiene
+        # mediana 0.88 s: con 400 ms se partían frases al medio ("en", "de los materiales
+        # de allá") y leerlas después era imposible. Con 800 ms se fusiona el 46 % de esos
+        # cortes. El costo es que el `final` de cada turno llega 400 ms más tarde, que no
+        # se nota porque los parciales siguen apareciendo cada 2.5 s. Ver ADR-046.
         self.track = track
         # Una instancia por pista, siempre. El modelo es un LSTM con estado: compartirlo
         # mezcla el contexto de las dos pistas y, peor, corrompe el heap de torch —

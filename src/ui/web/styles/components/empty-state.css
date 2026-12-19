@@ -1,0 +1,18 @@
+/* Estado vacío: qué falta y qué hacer para llenarlo. */
+.empty-state {
+  max-width: 330px;
+  margin: 16vh auto 0;
+  text-align: center;
+}
+
+.empty-state p { margin: 4px 0; }
+
+.empty-state-art {
+  width: 48px;
+  height: 48px;
+  margin: 0 auto 17px;
+  border: 1px solid var(--accent-border);
+  border-radius: 15px;
+  background: var(--primary);
+  box-shadow: 5px 5px 0 var(--accent);
+}

@@ -1,0 +1,12 @@
+{
+  "bundle": {
+    "resources": {
+      "../build/windows-sidecar/": "sidecar/"
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser"
+      }
+    }
+  }
+}

@@ -56,7 +56,8 @@ CREATE TABLE IF NOT EXISTS answers (
   fragmento   TEXT NOT NULL,     -- lo que se le pasó, para saber a qué contesta
   turnos      TEXT NOT NULL,     -- JSON con los turnos elegidos, para poder ampliar
   text        TEXT NOT NULL,
-  parent_id   INTEGER REFERENCES answers(id) ON DELETE SET NULL
+  parent_id   INTEGER REFERENCES answers(id) ON DELETE SET NULL,
+  pregunta    TEXT               -- lo que se escribió a mano, si la respuesta salió de eso
 );
 
 CREATE INDEX IF NOT EXISTS idx_answers_session ON answers(session_id, created_at);
@@ -90,6 +91,22 @@ END;
 """
 
 
+# Columnas que se sumaron después de que hubiera bases en uso. `CREATE TABLE IF NOT
+# EXISTS` no toca una tabla que ya existe, así que hay que agregarlas a mano al abrir.
+MIGRATIONS = (
+    ("answers", "pregunta", "ALTER TABLE answers ADD COLUMN pregunta TEXT"),
+)
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    for table, column, sql in MIGRATIONS:
+        existing = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
+        if column not in existing:
+            log.info("agregando la columna %s.%s", table, column)
+            conn.execute(sql)
+    conn.commit()
+
+
 def connect(path: Path | str = DEFAULT_DB_PATH) -> sqlite3.Connection:
     """Abre la base creando el esquema si hace falta.
 
@@ -106,6 +123,7 @@ def connect(path: Path | str = DEFAULT_DB_PATH) -> sqlite3.Connection:
     conn.execute("PRAGMA foreign_keys = ON")
     conn.executescript(SCHEMA)
     conn.commit()
+    _migrate(conn)
 
     log.debug("base abierta en %s", path)
     return conn
@@ -235,16 +253,20 @@ def save_answer(
     turnos: str,
     text: str,
     parent_id: int | None = None,
+    pregunta: str = "",
 ) -> int:
     """Guarda una respuesta y devuelve su id.
 
     `parent_id` apunta a la respuesta que se amplió, si esta es una ampliación.
+    `pregunta` es lo que se escribió a mano, si la respuesta salió de la barra en vez
+    de un botón: sin eso, al reabrir la reunión no se sabría qué se había preguntado.
     """
     cur = conn.execute(
         """
         INSERT INTO answers(session_id, created_at, template, cli, local, lang,
-                            fragmento, turnos, text, parent_id)
-        VALUES (:sid, :at, :tpl, :cli, :local, :lang, :frag, :turnos, :text, :parent)
+                            fragmento, turnos, text, parent_id, pregunta)
+        VALUES (:sid, :at, :tpl, :cli, :local, :lang, :frag, :turnos, :text, :parent,
+                :pregunta)
         """,
         {
             "sid": session_id,
@@ -257,6 +279,7 @@ def save_answer(
             "turnos": turnos,
             "text": text,
             "parent": parent_id,
+            "pregunta": pregunta,
         },
     )
     conn.commit()

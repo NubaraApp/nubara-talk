@@ -1,0 +1,23 @@
+/* Texto del modelo ya formateado. Es el poco markdown que los modelos usan de verdad:
+   títulos, párrafos, viñetas y código. */
+.prose h4 {
+  margin: 11px 0 4px;
+  color: var(--accent-foreground);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .07em;
+  text-transform: uppercase;
+}
+
+.prose h4:first-child { margin-top: 0; }
+.prose p { margin: 0 0 6px; }
+.prose p:last-child { margin-bottom: 0; }
+.prose ul { margin: 0 0 6px; padding-left: 17px; }
+.prose li { margin-bottom: 2px; }
+
+.prose code {
+  padding: 0 3px;
+  border-radius: 3px;
+  background: var(--background);
+  font-size: 12px;
+}

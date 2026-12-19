@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "nubara-talk",
+  "productName": "Nubara Talk",
   "version": "0.1.0",
   "identifier": "com.nubara-talk.app",
   "build": {
@@ -9,7 +9,7 @@
   "app": {
     "windows": [
       {
-        "title": "nubara-talk",
+        "title": "Nubara Talk",
         "width": 1280,
         "height": 820,
         "minWidth": 900,
@@ -17,7 +17,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; connect-src ws://127.0.0.1:8765; style-src 'self'; script-src 'self'"
+      "csp": "default-src 'self'; connect-src ws://127.0.0.1:8775; style-src 'self'; script-src 'self'"
     }
   },
   "bundle": {

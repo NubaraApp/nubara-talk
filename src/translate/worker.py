@@ -62,6 +62,23 @@ class TranslationWorker:
         self._running = True
         self._thread.start()
 
+    def set_target(self, tgt: str) -> None:
+        """Cambia el idioma destino en caliente.
+
+        Hace falta cuando el idioma de mi pista se deja en "detectar": el destino del
+        subtitulado es el idioma en el que yo leo, y ese recién se sabe unos turnos
+        después de arrancar. Asignar el atributo es atómico, así que el hilo de
+        traducción ve el viejo o el nuevo, nunca algo a medias.
+        """
+        try:
+            flores(tgt)
+        except ValueError:
+            log.warning("idioma destino '%s' sin mapeo FLORES; se deja %s", tgt, self._tgt)
+            return
+        if tgt != self._tgt:
+            log.info("traduciendo ahora a %s", tgt)
+            self._tgt = tgt
+
     def submit(self, result: Result) -> None:
         if not result.text.strip():
             return

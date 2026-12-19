@@ -3,120 +3,191 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>nubara-talk</title>
-  <link rel="stylesheet" href="style.css" />
+  <title>Nubara Talk</title>
+  <link rel="stylesheet" href="styles/index.css" />
 </head>
 <body>
+  <!-- El armazón es estático; todo lo que crece o cambia lo arman los componentes de
+       components/, que reciben estos nodos por id. -->
   <header class="topbar">
     <div class="brand">
-      <span class="logo" aria-hidden="true"></span>
-      <span class="name">nubara<span class="dim">-talk</span></span>
+      <span class="brand-mark" aria-hidden="true"></span>
+      <span>Nubara</span>
     </div>
 
-    <button id="volver" class="ghost solo-reunion" title="Volver a la lista de reuniones">
-      ‹ Reuniones
-    </button>
-    <span id="reunion-titulo" class="reunion-titulo solo-reunion"></span>
+    <nav class="app-nav" aria-label="Áreas de Nubara">
+      <button type="button" data-section-link="conversations" aria-current="page">Conversaciones</button>
+      <button type="button" data-section-link="projects">Proyectos</button>
+      <button type="button" data-section-link="notes">Notas</button>
+      <button type="button" data-section-link="team">Equipo</button>
+      <button type="button" data-section-link="archive">Archivo</button>
+    </nav>
+
+    <button id="back" class="btn" data-variant="ghost" data-size="sm" data-only-meeting
+            title="Volver a la lista de reuniones">‹ Reuniones</button>
+    <span id="meeting-title" class="meeting-title truncate" data-only-meeting></span>
 
     <div class="status">
-      <span id="dot" class="dot"></span>
-      <span id="status">conectando…</span>
+      <span id="status-dot" class="dot"></span>
+      <span id="status-text">conectando…</span>
     </div>
 
     <div class="spacer"></div>
 
-    <details class="menu" id="settings">
+    <details class="dropdown" id="settings">
       <summary title="Idiomas y fuente de audio">Ajustes</summary>
-      <div class="menu-body">
-        <label>Ellos hablan
-          <select id="lang-sys">
-            <option value="en" selected>inglés</option>
-            <option value="es">español</option>
-            <option value="">detectar</option>
+      <div class="dropdown-content">
+        <label class="label" data-layout="split">Idiomas
+          <select id="lang-preset" class="select" data-size="sm"
+                  title="Los dos idiomas de una. Detectar se fija solo apenas se habla.">
+            <option value="auto" selected>detectar solos</option>
+            <option value="en-es">ellos inglés · vos español</option>
+            <option value="es">los dos en español</option>
+            <option value="en">los dos en inglés</option>
+            <option value="custom">elegir uno por uno…</option>
           </select>
         </label>
-        <label>Yo hablo
-          <select id="lang-mic">
-            <option value="en">inglés</option>
-            <option value="es" selected>español</option>
-            <option value="">detectar</option>
-          </select>
-        </label>
-        <label>Apariencia
-          <select id="tema" title="Elegí el aspecto de la aplicación">
+        <div id="lang-pair" class="field-group hidden">
+          <label class="label" data-layout="split">Ellos hablan
+            <select id="lang-sys" class="select" data-size="sm">
+              <option value="en" selected>inglés</option>
+              <option value="es">español</option>
+              <option value="">detectar</option>
+            </select>
+          </label>
+          <label class="label" data-layout="split">Vos hablás
+            <select id="lang-mic" class="select" data-size="sm">
+              <option value="en">inglés</option>
+              <option value="es">español</option>
+              <option value="" selected>detectar</option>
+            </select>
+          </label>
+        </div>
+        <p id="lang-detected" class="label-hint hidden"></p>
+        <label class="label" data-layout="split">Apariencia
+          <select id="theme" class="select" data-size="sm" title="Elegí el aspecto de la aplicación">
             <option value="system">según el sistema</option>
             <option value="light">claro</option>
             <option value="dark">oscuro</option>
           </select>
         </label>
-        <label class="check"><input type="checkbox" id="traducir" checked /> Traducir en vivo</label>
-        <label class="check" title="Apenas llega la respuesta corta, pide sola la ampliada.">
-          <input type="checkbox" id="auto-ampliar" checked /> Ampliar automáticamente
+        <label class="label" data-layout="inline"><input type="checkbox" id="translate" checked /> Traducir en vivo</label>
+        <label class="label" data-layout="inline"
+               title="Apenas llega la respuesta corta, pide sola la ampliada.">
+          <input type="checkbox" id="auto-expand" checked /> Ampliar automáticamente
         </label>
-        <label class="check" title="Core Audio Process Tap. No necesita BlackHole, pero pide permiso de grabación de audio del sistema.">
-          <input type="checkbox" id="nativo" /> Captura nativa
+        <label class="label" data-layout="inline"
+               title="Al parar la reunión, pide el resumen sin esperar a que lo pidas vos.">
+          <input type="checkbox" id="auto-summary" checked /> Resumir al parar
         </label>
+        <label class="label" data-layout="split">Parar si nadie habla
+          <select id="inactivity" class="select" data-size="sm"
+                  title="Corta la reunión sola después de ese silencio. A mitad de camino avisa.">
+            <option value="0">nunca</option>
+            <option value="600">10 min</option>
+            <option value="1200" selected>20 min</option>
+            <option value="1800">30 min</option>
+            <option value="3600">1 h</option>
+          </select>
+        </label>
+        <hr class="separator" />
+        <button id="open-models" class="btn" data-variant="ghost" data-size="sm" type="button"
+                title="Qué modelo contesta: bajar uno, prender un servidor local o conectar una API">
+          Modelos…
+        </button>
       </div>
     </details>
 
-    <button id="reply-last" class="ghost solo-reunion"
-            title="Elige lo último que se dijo y pide una respuesta">
-      Responder al último
-    </button>
-    <button id="resumir" class="ghost solo-reunion"
-            title="Manda la conversación entera al LLM y arma un resumen detallado. Para el final.">
-      Resumen
-    </button>
-    <button id="toggle" class="primary">Empezar</button>
+    <button id="reply-last" class="btn" data-variant="ghost" data-only-meeting
+            title="Elige lo último que se dijo y pide una respuesta">Responder al último</button>
+    <button id="summarize" class="btn" data-variant="ghost" data-only-meeting
+            title="Manda la conversación entera al LLM y arma un resumen detallado. Para el final.">Resumen</button>
+    <button id="toggle" class="btn" data-variant="primary">Empezar</button>
   </header>
 
   <!-- Pantalla de entrada: lo primero que se ve al abrir la app son las reuniones que
        ya hay, no un lienzo vacío. Una reunión vieja se abre de un clic. -->
   <section id="home" class="home">
-    <div class="home-inner">
-      <div class="home-head">
+    <div id="conversations-view" class="home-inner home-section" data-section-panel="conversations">
+      <div class="home-header">
         <h1>Reuniones</h1>
-        <input id="home-q" type="search" placeholder="Buscar por título…" />
+        <input id="home-query" class="input" type="search" placeholder="Buscar por título…" />
       </div>
 
-      <div id="viva" class="viva hidden">
-        <span class="dot rec"></span>
-        <div class="txt">
+      <div id="live-banner" class="live-banner hidden">
+        <span class="dot" data-state="recording"></span>
+        <div class="live-banner-text">
           <b>Grabando ahora</b>
-          <small id="viva-sub" class="dim"></small>
+          <small id="live-text" class="text-muted truncate"></small>
         </div>
-        <button class="ghost">Volver a la reunión</button>
+        <button id="live-open" class="btn" data-variant="ghost">Volver a la reunión</button>
       </div>
 
-      <div id="home-list" class="home-list"></div>
+      <div id="meeting-list" class="meeting-list"></div>
       <p id="home-empty" class="home-empty hidden"></p>
     </div>
+
+    <section class="home-inner home-section hidden" data-section-panel="projects" aria-labelledby="projects-title">
+      <div class="section-heading"><div><p class="eyebrow">Trabajo en curso</p><h1 id="projects-title">Proyectos</h1></div>
+        <form id="project-form" class="section-form"><input id="project-input" class="input" required placeholder="Nombre del proyecto" /><button class="btn" data-variant="primary">Crear proyecto</button></form></div>
+      <div id="project-list" class="editorial-list"></div>
+    </section>
+
+    <section class="home-inner home-section hidden" data-section-panel="notes" aria-labelledby="notes-title">
+      <div class="section-heading"><div><p class="eyebrow">Pensamientos y decisiones</p><h1 id="notes-title">Notas</h1></div></div>
+      <form id="note-form" class="note-editor"><input id="note-title" class="input" required placeholder="Título breve" /><textarea id="note-body" class="textarea" required rows="5" placeholder="Escribí una nota para el equipo…"></textarea><button class="btn" data-variant="primary">Guardar nota</button></form>
+      <div id="note-list" class="editorial-list"></div>
+    </section>
+
+    <section class="home-inner home-section hidden" data-section-panel="team" aria-labelledby="team-title">
+      <div class="section-heading"><div><p class="eyebrow">Personas y contexto</p><h1 id="team-title">Equipo</h1></div>
+        <form id="team-form" class="section-form"><input id="team-name" class="input" required placeholder="Nombre" /><input id="team-role" class="input" required placeholder="Rol" /><button class="btn" data-variant="primary">Sumar persona</button></form></div>
+      <div id="team-list" class="editorial-list"></div>
+    </section>
+
+    <section class="home-inner home-section hidden" data-section-panel="archive" aria-labelledby="archive-title">
+      <div class="section-heading"><div><p class="eyebrow">Material de referencia</p><h1 id="archive-title">Archivo</h1></div>
+        <form id="archive-form" class="section-form"><input id="archive-input" class="input" required placeholder="Nombre del recurso" /><button class="btn" data-variant="primary">Guardar recurso</button></form></div>
+      <div id="archive-list" class="editorial-list"></div>
+    </section>
   </section>
 
-  <main>
-    <section id="stream-pane">
-      <div id="stream" class="stream"></div>
+  <main class="workspace">
+    <section id="transcript-pane" class="transcript-pane">
+      <div id="transcript" class="transcript"></div>
 
-      <div id="empty" class="empty">
-        <div class="empty-art" aria-hidden="true"></div>
-        <p id="empty-titulo">Nada todavía.</p>
-        <p id="empty-sub" class="dim">Dale a <b>Empezar</b> para grabar esta reunión.</p>
+      <div id="empty" class="empty-state">
+        <div class="empty-state-art" aria-hidden="true"></div>
+        <p id="empty-title">Nada todavía.</p>
+        <p id="empty-hint" class="text-muted"></p>
       </div>
 
-      <div id="actionbar" class="actionbar hidden">
-        <div class="sel">
-          <b id="selcount">0 frases</b>
-          <span id="selpreview" class="dim"></span>
+      <!-- La barra de la reunión: arriba las recetas de un clic, abajo el campo para
+           preguntar lo que ninguna receta cubre. Ver ADR-039. -->
+      <div id="composer" class="composer">
+        <div class="composer-recipes">
+          <div id="prompts" class="composer-chips"></div>
+          <details class="dropdown" id="recipes">
+            <summary title="Todas las recetas, con su descripción">⠿ Todas las recetas</summary>
+            <div class="dropdown-content" id="recipes-list" data-width="wide"></div>
+          </details>
         </div>
-        <div id="prompts" class="prompts"></div>
-        <div class="actionbar-opts">
-          <select id="idioma" title="Idioma de la respuesta">
-            <option value="auto" selected>según la acción</option>
-            <option value="español">español</option>
-            <option value="inglés">inglés</option>
-          </select>
-          <select id="cli" title="Qué CLI responde"></select>
-          <button id="clear" class="ghost">Limpiar</button>
+
+        <div class="composer-field">
+          <button id="selection-chip" class="composer-attachment hidden"
+                  type="button" title="Quitar la selección"></button>
+          <input id="ask" class="composer-input" type="text" autocomplete="off"
+                 placeholder="Preguntá lo que quieras sobre la reunión…" />
+          <div class="composer-tools">
+            <select id="cli" class="select" data-size="sm" title="Qué CLI responde"></select>
+            <select id="answer-lang" class="select" data-size="sm" title="Idioma de la respuesta">
+              <option value="auto" selected>según la acción</option>
+              <option value="español">español</option>
+              <option value="inglés">inglés</option>
+            </select>
+            <button id="send" class="btn" data-variant="primary" data-size="sm"
+                    title="Mandar la pregunta (↵)">Preguntar</button>
+          </div>
         </div>
       </div>
     </section>
@@ -125,30 +196,48 @@
          aria-label="Ancho del panel" tabindex="0"
          title="Arrastrá para cambiar el ancho. Doble clic para volver al original."></div>
 
-    <aside>
-      <details class="card" id="instrucciones-card">
-        <summary><h2>Instrucciones <span id="instrucciones-estado" class="dim"></span></h2></summary>
-        <textarea id="instrucciones" rows="4"
+    <aside class="sidebar">
+      <details class="card" id="instructions-card" data-variant="plain" data-collapsible data-chevron>
+        <summary>
+          <h2 class="card-title">Instrucciones <span id="instructions-counter" class="text-muted"></span></h2>
+        </summary>
+        <textarea id="instructions" class="textarea" rows="4"
           placeholder="Quién sos, en qué reunión estás y cómo querés que te contesten.&#10;Ej: Soy el PM del proyecto. Respondé formal y breve, sin comprometer fechas."></textarea>
-        <p class="dim hint">Va en cada pregunta al LLM. Se guarda en esta máquina.</p>
+        <p class="card-hint">Va en cada pregunta al LLM. Se guarda en esta máquina.</p>
       </details>
 
-      <section class="card">
-        <h2>Respuestas <span id="answers-count" class="dim"></span></h2>
+      <section class="card" data-variant="plain">
+        <h2 class="card-title">Respuestas <span id="answers-count" class="text-muted"></span></h2>
+        <div id="answers-filters" class="answers-filters"></div>
         <div id="answers" class="answers"></div>
-        <p id="answers-empty" class="dim">Pasá el mouse por una frase y elegí una acción.
-          Con <kbd>⌘</kbd><kbd>↵</kbd> se dispara la primera sobre lo seleccionado.</p>
+        <p id="answers-empty" class="text-muted">Pasá el mouse por una frase y elegí una acción,
+          o escribí lo que quieras preguntar en la barra de abajo
+          (<kbd class="kbd">⌘</kbd><kbd class="kbd">K</kbd>).
+          Con <kbd class="kbd">⌘</kbd><kbd class="kbd">↵</kbd> se dispara la primera acción
+          sobre lo seleccionado.</p>
       </section>
 
-      <section class="card">
-        <h2>Buscar</h2>
-        <input id="q" type="search" placeholder="palabra o frase…" />
-        <label class="check dim"><input type="checkbox" id="only-session" /> sólo esta sesión</label>
-        <div id="results" class="list"></div>
+      <section class="card" data-variant="plain">
+        <h2 class="card-title">Buscar</h2>
+        <input id="search" class="input" data-full type="search" placeholder="palabra o frase…" />
+        <label class="label card-field" data-layout="inline">
+          <input type="checkbox" id="only-session" /> sólo esta sesión
+        </label>
+        <div id="search-results" class="list"></div>
       </section>
     </aside>
   </main>
 
-  <script src="app.js"></script>
+  <!-- El panel de modelos. Se abre desde Ajustes y solo cuando ningún modelo puede
+       contestar: ahí es donde hay algo que arreglar. Ver ADR-044. -->
+  <dialog id="models-dialog" class="modal">
+    <form method="dialog" class="modal-head">
+      <h2>Modelos</h2>
+      <button class="btn" data-variant="ghost" data-size="sm" value="cerrar">Cerrar</button>
+    </form>
+    <div id="models-body" class="modal-body"></div>
+  </dialog>
+
+  <script type="module" src="app.js"></script>
 </body>
 </html>

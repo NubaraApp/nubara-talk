@@ -1,0 +1,13 @@
+/* Separador. Vertical dentro de la barra de acciones de una frase, horizontal cuando
+   parte en dos un menú. */
+.separator {
+  height: 1px;
+  border: none;
+  background: var(--border);
+}
+
+.separator[data-orientation="vertical"] {
+  width: 1px;
+  margin: 4px 2px;
+  background: var(--inverted-border);
+}
