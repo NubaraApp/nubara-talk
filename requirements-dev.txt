@@ -1,0 +1,3 @@
+# Sólo para desarrollo: la suite de tests. La app no lo necesita.
+-r requirements.txt
+pytest>=8

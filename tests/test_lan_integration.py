@@ -1,0 +1,392 @@
+"""Tests de integración del enlace LAN.
+
+Levantan sockets reales en 127.0.0.1 con el código de producción: el anfitrión con
+`handle()` detrás de TLS, el visor con `serve_viewer()` y `main_async()` completo para
+los casos de arranque. No capturan audio ni llaman al LLM.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+import ssl
+from pathlib import Path
+from typing import Any
+
+import pytest
+from websockets.asyncio.client import connect
+from websockets.asyncio.server import serve
+from websockets.exceptions import ConnectionClosed
+
+from src.store.db import create_session, upsert_segment
+from src.ui import lan
+from src.ui.server import Hub, handle, main_async
+
+pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("needs_openssl")]
+
+TIMEOUT = 5
+
+
+# ------------------------------------------------------------------ helpers
+
+
+def run(coro) -> Any:
+    return asyncio.run(asyncio.wait_for(coro, 30))
+
+
+async def recv(ws, timeout: float = TIMEOUT) -> dict:
+    return json.loads(await asyncio.wait_for(ws.recv(), timeout))
+
+
+async def recv_type(ws, kind: str, timeout: float = TIMEOUT) -> dict:
+    """Lee hasta el primer mensaje de ese tipo. Los demás se descartan."""
+    async with asyncio.timeout(timeout):
+        while True:
+            message = await recv(ws, timeout)
+            if message.get("type") == kind:
+                return message
+
+
+async def recv_lan(ws, connected: bool, timeout: float = TIMEOUT) -> dict:
+    async with asyncio.timeout(timeout):
+        while True:
+            message = await recv_type(ws, "lan", timeout)
+            if message["connected"] is connected and (connected or message.get("message")):
+                return message
+
+
+async def silent(ws, timeout: float = 0.5) -> bool:
+    """True si no llega nada en `timeout` segundos."""
+    try:
+        await asyncio.wait_for(ws.recv(), timeout)
+    except TimeoutError:
+        return True
+    return False
+
+
+def client_tls() -> ssl.SSLContext:
+    """Cliente sin verificar: para pegarle al anfitrión directo, como lo haría un intruso."""
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.check_hostname = False
+    context.verify_mode = ssl.CERT_NONE
+    return context
+
+
+@contextlib.asynccontextmanager
+async def running_host(hub: Hub, pairing: dict):
+    hub.bind(asyncio.get_running_loop())
+    pump = asyncio.create_task(hub.pump())
+    try:
+        async with serve(
+            lambda s: handle(hub, s, pairing["token"]),
+            pairing["host"], pairing["port"], max_size=64 * 1024,
+            **lan.host_options(lan.LAN_DIR),
+        ):
+            yield
+    finally:
+        pump.cancel()
+        await asyncio.gather(pump, return_exceptions=True)
+
+
+@contextlib.asynccontextmanager
+async def viewer_window(pairing: dict | None, problem: str | None = None):
+    """Levanta el sidecar del visor y devuelve el socket de su ventana local."""
+    async with serve(lambda s: serve_viewer(s, pairing, problem), "127.0.0.1", 0) as server:
+        port = server.sockets[0].getsockname()[1]
+        async with connect(f"ws://127.0.0.1:{port}") as ws:
+            yield ws
+
+
+@contextlib.asynccontextmanager
+async def direct(pairing: dict, token: str | None = None):
+    """Conexión al anfitrión saltándose el puente, ya emparejada si se da el token."""
+    async with connect(pairing["url"], ssl=client_tls(), proxy=None) as ws:
+        if token is not None:
+            await ws.send(token)
+            assert await asyncio.wait_for(ws.recv(), TIMEOUT) == "paired"
+        yield ws
+
+
+async def closed_with(ws, code: int) -> str:
+    with pytest.raises(ConnectionClosed) as info:
+        for _ in range(10):
+            await asyncio.wait_for(ws.recv(), TIMEOUT)
+    assert info.value.rcvd is not None and info.value.rcvd.code == code
+    return info.value.rcvd.reason
+
+
+serve_viewer = lan.serve_viewer
+
+
+# ------------------------------------------------------------------ fixtures
+
+
+@pytest.fixture
+def pairing(workdir: Path, free_port: int) -> dict:
+    lan.create_pairing("127.0.0.1", free_port)
+    return lan.load_pairing(Path("data/lan/pair.json"))
+
+
+@pytest.fixture
+def hub(workdir: Path, pairing: dict) -> Hub:
+    hub = Hub(workdir / "data" / "test.sqlite", workdir / "config" / "prompts.yaml")
+    create_session(hub._conn, "s1", 1_700_000_000.0)
+    upsert_segment(hub._conn, "s1", "sys", 0, 0.0, 1.5, "hola desde el anfitrión", "es", "confirmed")
+    upsert_segment(hub._conn, "s1", "mic", 0, 2.0, 3.0, "respuesta local", "es", "confirmed")
+    return hub
+
+
+# ------------------------------------------------------------------ visor por el puente
+
+
+def test_visor_lee_sesiones_y_transcripcion(hub: Hub, pairing: dict) -> None:
+    async def scenario() -> None:
+        async with running_host(hub, pairing), viewer_window(pairing) as ws:
+            await recv_lan(ws, connected=True)
+            snapshot = await recv_type(ws, "state")
+            assert snapshot["snapshot"] is True and snapshot["running"] is False
+
+            await ws.send(json.dumps({"type": "sessions"}))
+            sessions = await recv_type(ws, "sessions")
+            assert [row["id"] for row in sessions["rows"]] == ["s1"]
+            assert sessions["rows"][0]["segmentos"] == 2
+
+            await ws.send(json.dumps({"type": "transcript", "session_id": "s1"}))
+            transcript = await recv_type(ws, "transcript")
+            assert {row["text"] for row in transcript["rows"]} == {
+                "hola desde el anfitrión", "respuesta local",
+            }
+            answers = await recv_type(ws, "answers")
+            assert answers == {"type": "answers", "session_id": "s1", "rows": []}
+
+            await ws.send(json.dumps({"type": "search", "q": "anfitrión"}))
+            found = await recv_type(ws, "search_result")
+            assert [row["text"] for row in found["rows"]] == ["hola desde el anfitrión"]
+
+    run(scenario())
+
+
+def test_visor_no_recibe_catalogo_de_prompts(hub: Hub, pairing: dict) -> None:
+    async def scenario() -> None:
+        async with running_host(hub, pairing), viewer_window(pairing) as ws:
+            await recv_lan(ws, connected=True)
+            first = await recv(ws)
+            assert first["type"] == "state"
+
+    run(scenario())
+
+
+def test_puente_descarta_escrituras_sin_cortar(hub: Hub, pairing: dict) -> None:
+    async def scenario() -> None:
+        async with running_host(hub, pairing), viewer_window(pairing) as ws:
+            await recv_lan(ws, connected=True)
+            await recv_type(ws, "state")
+            for kind in ("start", "stop", "ask", "resumen", "models"):
+                await ws.send(json.dumps({"type": kind}))
+            await ws.send("esto no es json")
+            assert await silent(ws)
+            assert hub._running is False
+
+            # La conexión sigue viva y lee.
+            await ws.send(json.dumps({"type": "sessions"}))
+            assert (await recv_type(ws, "sessions"))["rows"]
+
+    run(scenario())
+
+
+def test_solo_llegan_eventos_compartidos(hub: Hub, pairing: dict) -> None:
+    async def scenario() -> None:
+        async with running_host(hub, pairing), viewer_window(pairing) as ws:
+            await recv_lan(ws, connected=True)
+            await recv_type(ws, "state")
+
+            assert "status" not in lan.SHARED_EVENTS
+            hub.emit("status", message="no debería salir de la máquina")
+            hub.emit("segment", session_id="s1", track="sys", turn=1, text="en vivo")
+            event = await recv(ws)
+            assert event["type"] == "segment" and event["text"] == "en vivo"
+
+            hub.emit("answer_saved", session_id="s1")
+            assert (await recv(ws))["type"] == "answer_saved"
+
+    run(scenario())
+
+
+def test_huella_distinta_no_manda_el_token(hub: Hub, pairing: dict) -> None:
+    tokens: list[str] = []
+
+    async def spy(socket) -> None:
+        with contextlib.suppress(ConnectionClosed):
+            async for raw in socket:
+                tokens.append(raw)
+
+    async def scenario() -> None:
+        # Un anfitrión falso con otro certificado en la misma dirección: el visor tiene
+        # que cortar antes de mandar nada.
+        other = Path("otro")
+        other.mkdir()
+        await asyncio.to_thread(
+            lan.subprocess.run,
+            ["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256",
+             "-nodes", "-subj", "/CN=impostor", "-days", "1",
+             "-keyout", str(other / "key.pem"), "-out", str(other / "cert.pem")],
+            check=True, capture_output=True,
+        )
+        async with serve(spy, pairing["host"], pairing["port"], **lan.host_options(other)):
+            async with viewer_window(pairing) as ws:
+                message = await recv_lan(ws, connected=False)
+                assert "no coincide" in message["message"]
+        assert tokens == []
+
+    run(scenario())
+
+
+def test_visor_espera_y_reconecta_al_anfitrion(hub: Hub, pairing: dict) -> None:
+    async def scenario() -> None:
+        async with viewer_window(pairing) as ws:
+            first = await recv(ws)
+            assert first == {"type": "lan", "connected": False, "message": None}
+            searching = await recv_lan(ws, connected=False)
+            assert "Buscando" in searching["message"]
+
+            async with running_host(hub, pairing):
+                await recv_lan(ws, connected=True)
+                await recv_type(ws, "state")
+
+            # Se cae el anfitrión: vuelve a buscar.
+            await recv_lan(ws, connected=False)
+
+            async with running_host(hub, pairing):
+                await recv_lan(ws, connected=True)
+
+    run(scenario())
+
+
+def test_visor_sin_enlace_valido_explica_y_no_conecta() -> None:
+    async def scenario() -> None:
+        async with viewer_window(None, "viewer.json: la URL debe ser wss://IP:puerto.") as ws:
+            message = await recv(ws)
+            assert message["connected"] is False
+            assert "wss://IP:puerto" in message["message"]
+            assert await silent(ws, 1.5)
+
+    run(scenario())
+
+
+# ------------------------------------------------------------------ anfitrión directo
+
+
+def test_token_invalido_se_rechaza(hub: Hub, pairing: dict) -> None:
+    async def scenario() -> None:
+        async with running_host(hub, pairing), direct(pairing) as ws:
+            await ws.send("x" * len(pairing["token"]))
+            assert await closed_with(ws, 1008) == "Enlace LAN inválido"
+        assert not hub._clients
+
+    run(scenario())
+
+
+def test_primer_mensaje_binario_se_rechaza(hub: Hub, pairing: dict) -> None:
+    async def scenario() -> None:
+        async with running_host(hub, pairing), direct(pairing) as ws:
+            await ws.send(pairing["token"].encode())
+            assert await closed_with(ws, 1008) == "Enlace LAN inválido"
+
+    run(scenario())
+
+
+@pytest.mark.parametrize("kind", ["start", "stop", "ask", "resumen", "models", None])
+def test_anfitrion_corta_escrituras(hub: Hub, pairing: dict, kind: str | None) -> None:
+    async def scenario() -> None:
+        async with running_host(hub, pairing), direct(pairing, pairing["token"]) as ws:
+            await recv_type(ws, "state")
+            await ws.send(json.dumps({"type": kind}))
+            assert await closed_with(ws, 1008) == "El visor LAN es de solo lectura"
+        assert hub._running is False
+
+    run(scenario())
+
+
+def test_anfitrion_corta_json_invalido(hub: Hub, pairing: dict) -> None:
+    async def scenario() -> None:
+        async with running_host(hub, pairing), direct(pairing, pairing["token"]) as ws:
+            await recv_type(ws, "state")
+            await ws.send("{roto")
+            assert await closed_with(ws, 1008) == "Mensaje inválido"
+
+    run(scenario())
+
+
+def test_anfitrion_limita_tamano_de_mensaje(hub: Hub, pairing: dict) -> None:
+    async def scenario() -> None:
+        async with running_host(hub, pairing), direct(pairing, pairing["token"]) as ws:
+            await recv_type(ws, "state")
+            await ws.send(json.dumps({"type": "search", "q": "x" * 70_000}))
+            await closed_with(ws, 1009)
+
+    run(scenario())
+
+
+# ------------------------------------------------------------------ arranque (main_async)
+
+
+@contextlib.asynccontextmanager
+async def sidecar(workdir: Path, port: int):
+    task = asyncio.create_task(
+        main_async(workdir / "data" / "app.sqlite", workdir / "config" / "prompts.yaml", port)
+    )
+    try:
+        async with asyncio.timeout(15):
+            while True:
+                try:
+                    async with connect(f"ws://127.0.0.1:{port}") as ws:
+                        yield ws
+                        return
+                except OSError:
+                    if task.done():
+                        task.result()
+                    await asyncio.sleep(0.1)
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+
+def test_sidecar_con_viewer_json_roto_no_se_cae(workdir: Path, app_port: int) -> None:
+    folder = Path("data/lan")
+    folder.mkdir(parents=True)
+    (folder / "viewer.json").write_text('{"url": "http://x"}', encoding="utf-8")
+
+    async def scenario() -> None:
+        async with sidecar(workdir, app_port) as ws:
+            message = await recv(ws)
+            assert message["type"] == "lan" and message["connected"] is False
+            assert "wss://IP:puerto" in message["message"]
+
+    run(scenario())
+
+
+def test_sidecar_avisa_si_no_puede_compartir(workdir: Path, app_port: int) -> None:
+    lan.create_pairing("10.250.250.250", 18999)  # una IP que no es de esta máquina
+
+    async def scenario() -> None:
+        async with sidecar(workdir, app_port) as ws:
+            error = await recv_type(ws, "error")
+            assert error["code"] == "lan"
+            assert "No se pudo compartir por LAN" in error["message"]
+            # La app local sigue funcionando.
+            await ws.send(json.dumps({"type": "sessions"}))
+            assert (await recv_type(ws, "sessions"))["rows"] == []
+
+    run(scenario())
+
+
+def test_sidecar_anfitrion_comparte(workdir: Path, app_port: int, pairing: dict) -> None:
+    async def scenario() -> None:
+        async with sidecar(workdir, app_port) as local:
+            await recv_type(local, "state")
+            async with viewer_window(pairing) as ws:
+                await recv_lan(ws, connected=True)
+                await recv_type(ws, "state")
+
+    run(scenario())

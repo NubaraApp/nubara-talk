@@ -1,0 +1,210 @@
+# Setup del enlace LAN
+
+El enlace LAN deja que un segundo equipo, el **visor**, vea en vivo las reuniones que
+captura otro equipo, el **anfitrión**. Es opcional: sin archivos de enlace la app
+funciona como siempre, sólo en `127.0.0.1`. Diseño y motivos en
+[ADR-049](DECISIONS.md).
+
+| | Anfitrión | Visor |
+|---|---|---|
+| Captura, transcribe y traduce | Sí | No |
+| Guarda la base | Sí | No: lee la del anfitrión |
+| Pide respuestas al LLM o resúmenes | Sí | No |
+| Ve reuniones, transcripciones, traducciones y respuestas | Sí | Sí, en vivo |
+| Archivo de enlace | `data/lan/pair.json` | `data/lan/viewer.json` |
+
+Un visor se conecta a un solo anfitrión. Un anfitrión acepta varios visores con el
+mismo archivo.
+
+## 1. Requisitos
+
+**Los dos equipos:**
+- Nubara Talk instalada o el proyecto con su `.venv` (`./scripts/setup.sh` en macOS,
+  `.\scripts\setup.ps1` en Windows).
+- Misma red privada (la misma WiFi o LAN). Redes de invitados o con "aislamiento de
+  clientes" bloquean el tráfico entre equipos: ahí el enlace no funciona.
+
+**Sólo el anfitrión:**
+- Una IPv4 privada (`10.x.x.x`, `172.16–31.x.x` o `192.168.x.x`). Conviene fijarla con
+  una reserva DHCP en el router: si cambia, hay que regenerar el enlace (paso 7).
+- `openssl` en `PATH` para generar el certificado. macOS lo trae. En Windows instalalo
+  (por ejemplo `winget install ShiningLight.OpenSSL.Light`) y agregá su carpeta `bin`
+  al `PATH`. Comprobalo con `openssl version`.
+- Un puerto TCP libre. Por defecto **8776**. No puede ser el 8775, que es el de la
+  ventana local.
+
+## 2. Dónde vive la carpeta `data/`
+
+Todas las rutas de esta guía son relativas a la carpeta de datos de la app:
+
+| Cómo corre la app | Carpeta de datos |
+|---|---|
+| Desarrollo (`npm run dev`) o build de macOS | la raíz del proyecto (`~/Documents/nubara-talk`) |
+| macOS con `NUBARA_ROOT` definido | el valor de `NUBARA_ROOT` |
+| Instalador de Windows | `%LOCALAPPDATA%\com.nubara-talk.app` |
+
+## 3. Averiguar la IPv4 del anfitrión
+
+macOS:
+
+```bash
+ipconfig getifaddr en0
+```
+
+(`en0` suele ser la WiFi; con cable puede ser `en1`. `ifconfig | grep "inet "` las lista todas.)
+
+Windows (PowerShell):
+
+```powershell
+Get-NetIPAddress -AddressFamily IPv4 -PrefixOrigin Dhcp,Manual | Select-Object InterfaceAlias, IPAddress
+```
+
+## 4. Generar el enlace en el anfitrión
+
+Desde la raíz del proyecto, con la IPv4 del paso anterior.
+
+macOS:
+
+```bash
+./.venv/bin/python -m src.ui.lan 192.168.1.20
+```
+
+Windows:
+
+```powershell
+.\.venv\Scripts\python.exe -X utf8 -m src.ui.lan 192.168.1.20
+```
+
+Otro puerto: agregá `--port 9000` (entre 1024 y 65535, distinto de 8775).
+
+El comando crea en `data/lan/`:
+
+| Archivo | Qué es | Sale del anfitrión |
+|---|---|---|
+| `key.pem` | Clave privada del certificado TLS | **Nunca** |
+| `cert.pem` | Certificado autofirmado, válido 10 años | No hace falta |
+| `pair.json` | URL `wss://IP:puerto`, huella SHA-256 del certificado y token | Sí, al visor |
+
+Los tres quedan legibles sólo para tu usuario: permisos `700`/`600` en macOS y ACL con
+`icacls` en Windows. Volver a correr el comando conserva el certificado y genera un
+token nuevo: los visores con el archivo viejo dejan de entrar.
+
+**Instalador de Windows como anfitrión:** el comando escribe en el `data/lan` del
+proyecto. Mové esa carpeta a `%LOCALAPPDATA%\com.nubara-talk.app\data\lan`.
+
+## 5. Copiar el archivo al visor
+
+Copiá **sólo** `pair.json` del anfitrión a la carpeta de datos del visor como
+`data/lan/viewer.json`. Por ejemplo, con SSH:
+
+```bash
+mkdir -p data/lan
+scp anfitrion.local:Documents/nubara-talk/data/lan/pair.json data/lan/viewer.json
+chmod 600 data/lan/viewer.json
+```
+
+En Windows, después de copiarlo:
+
+```powershell
+icacls data\lan\viewer.json /inheritance:r /grant:r "$env:USERNAME`:F"
+```
+
+> **El archivo es una credencial.** Quien lo tenga y llegue a la IP del anfitrión puede
+> leer todas las reuniones guardadas. No lo mandes por chat ni lo subas a la nube;
+> usá un pendrive, AirDrop o `scp`. `data/` está en `.gitignore`.
+
+Un equipo con `viewer.json` es sólo visor: no captura ni carga modelos, aunque también
+tenga un `pair.json`.
+
+## 6. Abrir el puerto en el anfitrión
+
+**macOS.** La primera vez que el sidecar escucha en la red aparece el diálogo
+"¿Permitir conexiones entrantes?": aceptalo. Si el firewall está en "Bloquear todas
+las conexiones entrantes" no aparece: desactivá esa opción en **Configuración del
+Sistema > Red > Firewall > Opciones**. Si recompilás la app (firma ad-hoc), el permiso
+puede volver a pedirse.
+
+**Windows** (PowerShell como administrador), sólo para redes privadas:
+
+```powershell
+New-NetFirewallRule -DisplayName "Nubara Talk LAN" -Direction Inbound -Protocol TCP `
+  -LocalPort 8776 -Action Allow -Profile Private
+```
+
+Comprobá que la red esté marcada como **Privada** en Configuración > Red e Internet;
+en una red Pública la regla no aplica, y está bien que así sea.
+
+## 7. Arrancar y comprobar
+
+1. Salí de las dos apps desde la bandeja o la barra de menús (cerrar la ventana con
+   **X** no alcanza: el sidecar sigue vivo) y volvé a abrirlas.
+2. En el anfitrión, `sidecar.log` (o la terminal en desarrollo) dice
+   `Compartiendo reuniones en wss://192.168.1.20:8776`.
+3. En el visor, la barra de estado pasa de "Conectando al anfitrión LAN…" a
+   "visor LAN conectado".
+4. Iniciá una captura en el anfitrión. El visor salta solo a la reunión y muestra
+   "grabando en anfitrión LAN".
+
+Desde el visor se puede comprobar que el puerto responde y que el certificado es el
+del archivo:
+
+```bash
+nc -vz 192.168.1.20 8776
+openssl s_client -connect 192.168.1.20:8776 </dev/null 2>/dev/null \
+  | openssl x509 -outform der | shasum -a 256
+```
+
+El hash tiene que ser igual al `fingerprint` de `viewer.json`.
+
+## 8. Problemas frecuentes
+
+| Dónde aparece | Mensaje | Causa y solución |
+|---|---|---|
+| Visor | "Buscando el anfitrión LAN…" sin parar | El anfitrión está apagado, sin enlace, en otra red o con el firewall cerrado. Revisá los pasos 6 y 7 y probá `nc -vz`. |
+| Visor | "El certificado LAN no coincide con el archivo de enlace." | Se borró y regeneró `cert.pem`, o en esa IP responde otro equipo. Volvé a copiar `pair.json`. Si no regeneraste nada, desconfiá de la red. |
+| Visor | "El anfitrión rechazó el archivo de enlace." | El token cambió: se regeneró el enlace. Volvé a copiar `pair.json`. |
+| Visor | "viewer.json: la URL debe ser wss://IP:puerto." u otro error de `viewer.json` | El archivo está roto, incompleto o es otro. Volvé a copiarlo sin editarlo. |
+| Anfitrión | Aviso "No se pudo compartir por LAN: could not bind…" | La IP de `pair.json` ya no es de este equipo (cambió por DHCP) o el puerto está ocupado. Regenerá el enlace con la IP actual y recopiálo. |
+| Anfitrión | "Usa la IPv4 privada del anfitrión." | Pasaste una IP pública, `0.0.0.0` o IPv6. |
+| Anfitrión | "Instala OpenSSL y agrégalo a PATH en el anfitrión." | Falta `openssl` (paso 1). |
+| Anfitrión | "No se pudieron restringir los permisos de …" | `icacls` falló en Windows. Corré el comando desde una cuenta con permisos sobre la carpeta. |
+
+## 9. Revocar o desactivar
+
+- **Echar a todos los visores:** regenerá el enlace (paso 4) y reiniciá el anfitrión.
+  El token viejo deja de servir; copiá el nuevo sólo a los visores que deban seguir.
+- **Cambiar también el certificado** (por ejemplo si se filtró `key.pem`): borrá
+  `data/lan/cert.pem` y `data/lan/key.pem` antes de regenerar.
+- **Volver al modo independiente:** borrá `data/lan/pair.json` en el anfitrión o
+  `data/lan/viewer.json` en el visor y reiniciá esa app. Si abriste el puerto en
+  Windows: `Remove-NetFirewallRule -DisplayName "Nubara Talk LAN"`.
+
+## 10. Qué garantiza y qué no
+
+- El tráfico va cifrado con TLS y el visor fija el certificado: un equipo en el medio
+  no puede leer la reunión ni robar el token.
+- El visor sólo puede pedir `sessions`, `transcript`, `answers` y `search`. Cualquier
+  otro pedido cierra la conexión, y el anfitrión lo comprueba por su cuenta.
+- El visor no recibe catálogo de prompts, modelos, claves ni estados internos.
+- **No** protege contra quien tenga `viewer.json` o acceso a tu usuario en el
+  anfitrión. Tampoco limita cuántos visores usan el mismo archivo.
+
+## 11. Tests
+
+```bash
+./.venv/bin/python -m pip install -r requirements-dev.txt
+./.venv/bin/python -m pytest tests/test_lan.py tests/test_lan_integration.py
+```
+
+- `tests/test_lan.py`: generación del enlace, validación de `viewer.json`/`pair.json`
+  y permisos (los de Windows se prueban sin correr `icacls`).
+- `tests/test_lan_integration.py` (marca `integration`): levanta anfitrión y visor
+  reales en `127.0.0.1` con TLS y prueba lectura, eventos compartidos, escrituras
+  bloqueadas, token y certificado incorrectos, reconexión y los avisos de arranque.
+  Necesita `openssl` en `PATH`; sin él se saltean. Para correr sólo los unitarios:
+  `pytest -m "not integration"`.
+
+Los tests corren con el directorio de trabajo en una carpeta temporal: no tocan el
+`data/` del proyecto ni abren puertos fuera de loopback.
+
+En Windows y entre dos equipos reales: [TESTING_WINDOWS.md](TESTING_WINDOWS.md).
