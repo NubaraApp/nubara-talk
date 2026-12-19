@@ -133,7 +133,8 @@ async def mirror(local, pairing: dict) -> None:
                     for task in tasks:
                         task.cancel()
                     await asyncio.gather(*tasks, return_exceptions=True)
-        except (OSError, TimeoutError, ValueError, ConnectionClosed) as exc:
+        # asyncio.TimeoutError: en Python 3.10 (visor Linux) no es el TimeoutError nativo.
+        except (OSError, TimeoutError, asyncio.TimeoutError, ValueError, ConnectionClosed) as exc:
             if local.state is not State.OPEN:
                 return
             message = str(exc) if isinstance(exc, ValueError) else "Buscando el anfitrión LAN…"

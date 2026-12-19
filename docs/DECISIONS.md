@@ -1050,3 +1050,27 @@ certificado siguen siendo la barrera, no la IP.
 `make_source` lo dice con un error legible en vez de intentar cargar el tap de macOS. Los
 tests corren en Linux, Windows y macOS en CI (`.github/workflows/tests.yml`).
 
+---
+
+## ADR-051 — Build de Linux sólo visor, con el Python del sistema
+
+**Decisión:** Linux se distribuye como `.deb` y AppImage que sólo hacen de visor LAN. El
+bundle trae `src/ui/lan.py`, `src/ui/viewer.py` y la rueda pura de `websockets`; nada de
+torch, modelos ni captura. La app arranca `python3 -m src.ui.viewer` con el Python del
+sistema (3.10 o más nuevo) y `PYTHONPATH` apuntando a los recursos del bundle.
+
+**Por qué el Python del sistema:** el visor no necesita nada compilado. Empaquetar un
+intérprete (como en Windows) sumaría ~40 MB y un runtime que mantener para un proceso que
+sólo reenvía mensajes. `python3` está en todas las distros de escritorio.
+
+**Por qué un módulo aparte:** `src.ui.server` importa captura, STT y LLM al cargar. El
+visor no usa nada de eso, así que `src.ui.viewer` lo evita y `server.py` reutiliza su
+lógica cuando encuentra `viewer.json`. Un test comprueba que importar el visor no carga
+torch, numpy ni el servidor.
+
+**Datos:** el sidecar corre en `~/.local/share/com.nubara-talk.app`, así que el enlace va
+en `data/lan/viewer.json` dentro de esa carpeta. Sin él, la ventana muestra la ruta.
+
+**Costo aceptado:** Linux no puede ser anfitrión hasta que exista captura del audio del
+sistema (PipeWire/PulseAudio). El AppImage depende de glibc 2.35+ (build en Ubuntu 22.04).
+

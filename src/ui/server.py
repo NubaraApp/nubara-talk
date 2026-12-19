@@ -16,7 +16,6 @@ import json
 import logging
 import sqlite3
 import ssl
-import sys
 import threading
 import time
 import uuid
@@ -55,8 +54,8 @@ from src.ui.lan import (
     SHARED_EVENTS,
     host_options,
     load_pairing,
-    serve_viewer,
 )
+from src.ui.viewer import serve_window, watch_parent
 
 log = logging.getLogger(__name__)
 
@@ -1378,20 +1377,6 @@ async def dispatch_lento(hub: Hub, socket: Client, message: dict[str, Any]) -> N
         raise RuntimeError(f"Mensaje desconocido: {kind!r}")
 
 
-def watch_parent(stop: asyncio.Event, supervised: bool) -> None:
-    """El sidecar recibe EOF cuando la app cierra la tubería o termina."""
-    if not supervised:
-        return
-    loop = asyncio.get_running_loop()
-
-    def wait_for_exit() -> None:
-        sys.stdin.buffer.read()
-        with contextlib.suppress(RuntimeError):
-            loop.call_soon_threadsafe(stop.set)
-
-    threading.Thread(target=wait_for_exit, name="watch-parent", daemon=True).start()
-
-
 async def main_async(db: Path, config: Path | None, port: int, supervised: bool = False) -> None:
     stop = asyncio.Event()
     watch_parent(stop, supervised)
@@ -1402,17 +1387,7 @@ async def main_async(db: Path, config: Path | None, port: int, supervised: bool 
         if viewer.exists():
             # Un viewer.json roto no tumba el sidecar: la ventana queda en modo visor y
             # muestra por qué no puede conectarse.
-            try:
-                pairing: dict | None = load_pairing(viewer)
-                problem = None
-            except ValueError as exc:
-                pairing, problem = None, str(exc)
-                log.error("Enlace LAN inválido: %s", problem)
-
-            await stack.enter_async_context(serve(
-                lambda s: serve_viewer(s, pairing, problem), HOST, port, origins=LOCAL_ORIGINS,
-            ))
-            await stop.wait()
+            await serve_window(port, stop, LAN_DIR)
             return
 
         hub = Hub(db, config)

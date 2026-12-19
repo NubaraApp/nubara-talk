@@ -1,0 +1,64 @@
+name: Linux viewer
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    # 22.04: el glibc más viejo con webkit2gtk-4.1, para que el AppImage corra en más distros.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Dependencias de Tauri
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
+            librsvg2-dev libxdo-dev libssl-dev build-essential file patchelf python3-pip
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      # python3 del sistema (3.10 en 22.04): el mínimo que el .deb declara.
+      - name: Build .deb y AppImage
+        run: PYTHON=/usr/bin/python3 ./scripts/build-linux-viewer.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Nubara-Talk-Linux-viewer-x64
+          path: |
+            src-tauri/target/release/bundle/deb/*.deb
+            src-tauri/target/release/bundle/appimage/*.AppImage
+          if-no-files-found: error
+          compression-level: 0
+
+  smoke:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Nubara-Talk-Linux-viewer-x64
+          path: dist
+      - name: Instalar el .deb
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb ./dist/deb/*.deb
+          echo "PKG=$(dpkg-deb -f dist/deb/*.deb Package)" >> "$GITHUB_ENV"
+      - name: Prueba de humo
+        run: |
+          dpkg -L "$PKG"
+          sidecar=$(dirname "$(dirname "$(dirname "$(dpkg -L "$PKG" | grep '/sidecar/src/ui/viewer.py$')")")")
+          app=$(dpkg -L "$PKG" | grep '^/usr/bin/' | head -1)
+          echo "sidecar: $sidecar  app: $app"
+          xvfb-run -a python3 scripts/linux-viewer-smoke.py "$sidecar" "$app"

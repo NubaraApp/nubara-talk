@@ -270,8 +270,9 @@ un PC con Windows: [docs/TESTING_WINDOWS.md](docs/TESTING_WINDOWS.md#3-prueba-ma
 
 ¿Equipos en redes distintas? Instala Tailscale en los dos y usa la IP `100.x.y.z` del
 anfitrión, o pasa `tailscale` en lugar de la IP. Detalle en
-[docs/SETUP_LAN.md](docs/SETUP_LAN.md#enlace-por-tailscale). Linux funciona como visor;
-todavía no captura audio del sistema, así que no puede ser anfitrión.
+[docs/SETUP_LAN.md](docs/SETUP_LAN.md#enlace-por-tailscale). Linux funciona como visor
+(`.deb` y AppImage, ver [docs/LINUX.md](docs/LINUX.md)); todavía no captura audio del
+sistema, así que no puede ser anfitrión.
 
 1. Conecta ambos equipos a la misma red privada (o a la misma tailnet) y averigua la IPv4 del anfitrión.
 2. En el anfitrión, desde el proyecto, ejecuta el siguiente comando con su IPv4.

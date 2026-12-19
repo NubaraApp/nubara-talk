@@ -45,7 +45,25 @@ fn project_root() -> PathBuf {
     cwd
 }
 
-fn spawn_sidecar(root: &Path, bundled: Option<&Path>) -> std::io::Result<Child> {
+/// Sidecar empaquetado dentro del bundle. Windows trae Python y todo el motor; Linux sólo
+/// trae el visor LAN, que corre con el `python3` del sistema (ADR-051).
+enum Bundled {
+    Full(PathBuf),
+    Viewer(PathBuf),
+}
+
+fn bundled_sidecar(resources: &Path) -> Option<Bundled> {
+    let sidecar = resources.join("sidecar");
+    if cfg!(windows) && sidecar.join("python/python.exe").is_file() {
+        return Some(Bundled::Full(sidecar));
+    }
+    if cfg!(target_os = "linux") && sidecar.join("src/ui/viewer.py").is_file() {
+        return Some(Bundled::Viewer(sidecar));
+    }
+    None
+}
+
+fn spawn_sidecar(root: &Path, bundled: Option<&Bundled>) -> std::io::Result<Child> {
     // El venv del proyecto, no el Python del sistema: los modelos y las dependencias
     // están ahí.
     let python = root.join(if cfg!(windows) {
@@ -53,22 +71,31 @@ fn spawn_sidecar(root: &Path, bundled: Option<&Path>) -> std::io::Result<Child> 
     } else {
         ".venv/bin/python"
     });
-    let program = if let Some(resources) = bundled {
-        resources.join("python/python.exe")
-    } else if python.exists() {
-        python
-    } else {
-        PathBuf::from(if cfg!(windows) { "python.exe" } else { "python3" })
+    let program = match bundled {
+        Some(Bundled::Full(resources)) => resources.join("python/python.exe"),
+        Some(Bundled::Viewer(_)) => PathBuf::from("python3"),
+        None if python.exists() => python,
+        None => PathBuf::from(if cfg!(windows) { "python.exe" } else { "python3" }),
+    };
+    let module = match bundled {
+        Some(Bundled::Viewer(_)) => "src.ui.viewer",
+        _ => "src.ui.server",
+    };
+    let python_path = match bundled {
+        Some(Bundled::Viewer(resources)) => resources.as_path(),
+        _ => root,
     };
 
     let mut command = Command::new(program);
     command
-        .args(["-X", "utf8", "-u", "-m", "src.ui.server", "--supervised"])
+        .args(["-X", "utf8", "-u", "-m", module, "--supervised"])
         .current_dir(root)
-        .env("PYTHONPATH", root)
+        .env("PYTHONPATH", python_path)
         .stdin(Stdio::piped());
-    if let Some(resources) = bundled {
+    if let Some(Bundled::Full(resources)) = bundled {
         command.arg("--config").arg(resources.join("config/prompts.yaml"));
+    }
+    if bundled.is_some() {
         let log = std::fs::File::create(root.join("sidecar.log"))?;
         command.stderr(Stdio::from(log));
     }
@@ -109,9 +136,8 @@ fn main() {
             }
             tray.build(app)?;
 
-            let bundled = if cfg!(windows) && std::env::var_os("NUBARA_ROOT").is_none() {
-                let path = app.path().resource_dir()?.join("sidecar");
-                path.join("python/python.exe").is_file().then_some(path)
+            let bundled = if std::env::var_os("NUBARA_ROOT").is_none() {
+                bundled_sidecar(&app.path().resource_dir()?)
             } else {
                 None
             };
@@ -122,7 +148,7 @@ fn main() {
             } else {
                 root.clone()
             };
-            match spawn_sidecar(&working_dir, bundled.as_deref()) {
+            match spawn_sidecar(&working_dir, bundled.as_ref()) {
                 Ok(child) => {
                     let state = app.state::<Sidecar>();
                     *state.0.lock().unwrap() = Some(child);
