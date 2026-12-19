@@ -10,6 +10,7 @@ import ipaddress
 import json
 import os
 import secrets
+import shutil
 import ssl
 import subprocess
 from pathlib import Path
@@ -23,12 +24,20 @@ LAN_DIR = Path("data/lan")
 READ_ONLY = ("sessions", "transcript", "answers", "search")
 SHARED_EVENTS = {"state", "segment", "translation", "language", "sessions", "answer_saved"}
 LOCAL_ORIGINS = ["tauri://localhost", "http://tauri.localhost", "https://tauri.localhost", None]
+# Las IPs de Tailscale salen del espacio CGNAT, que Python no cuenta como privado. Sólo se
+# alcanzan desde la tailnet, así que valen igual que una IP de la LAN. Ver ADR-050.
+TAILSCALE = ipaddress.IPv4Network("100.64.0.0/10")
+TAILSCALE_CLI = (
+    "tailscale",
+    "/Applications/Tailscale.app/Contents/MacOS/Tailscale",
+    r"C:\Program Files\Tailscale\tailscale.exe",
+)
 
 
 def restrict(path: Path) -> None:
     """Deja el archivo o la carpeta legible sólo para el usuario actual.
 
-    En macOS alcanza con los bits POSIX. En Windows `chmod` no toca la ACL, así que se
+    En macOS y Linux alcanza con los bits POSIX. En Windows `chmod` no toca la ACL, así que se
     corta la herencia y se le da acceso sólo al usuario con `icacls`.
     """
     if os.name != "nt":
@@ -154,10 +163,38 @@ async def serve_viewer(local, pairing: dict | None, problem: str | None = None) 
         await asyncio.gather(relay, return_exceptions=True)
 
 
+def reachable_only_inside(ip: ipaddress.IPv4Address) -> bool:
+    """True si la IP sólo se alcanza desde la LAN o la tailnet, nunca desde internet."""
+    if ip.is_unspecified or ip.is_multicast:
+        return False
+    return ip.is_private or ip in TAILSCALE
+
+
+def tailscale_ip() -> str:
+    """La IPv4 de este equipo en la tailnet, leída con `tailscale ip -4`."""
+    for candidate in TAILSCALE_CLI:
+        program = shutil.which(candidate) or (candidate if Path(candidate).is_file() else None)
+        if not program:
+            continue
+        try:
+            out = subprocess.run([program, "ip", "-4"], check=True, capture_output=True,
+                                 text=True, timeout=10)
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise RuntimeError("Tailscale no respondió. ¿Está iniciado y con sesión abierta?") from exc
+        for line in out.stdout.split():
+            try:
+                if ipaddress.IPv4Address(line) in TAILSCALE:
+                    return line
+            except ValueError:
+                continue
+        raise RuntimeError("Tailscale no tiene una IPv4 asignada en este equipo.")
+    raise RuntimeError("No se encontró Tailscale. Instálalo o pasa la IP a mano.")
+
+
 def create_pairing(address: str, port: int) -> None:
     ip = ipaddress.IPv4Address(address)
-    if not (ip.is_private and not ip.is_unspecified and not ip.is_multicast):
-        raise ValueError("Usa la IPv4 privada del anfitrión.")
+    if not reachable_only_inside(ip):
+        raise ValueError("Usa la IPv4 privada o de Tailscale (100.64.0.0/10) del anfitrión.")
     if not 1024 <= port <= 65535 or port == 8775:
         raise ValueError("El puerto LAN debe estar entre 1024 y 65535 y ser distinto de 8775.")
 
@@ -166,7 +203,7 @@ def create_pairing(address: str, port: int) -> None:
     key_path = LAN_DIR / "key.pem"
     cert_path = LAN_DIR / "cert.pem"
     if not key_path.exists() or not cert_path.exists():
-        # En macOS se usa el openssl del sistema. En Windows se busca en PATH.
+        # En macOS y Linux se usa el openssl del sistema. En Windows se busca en PATH.
         try:
             subprocess.run([
                 "openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256",
@@ -197,10 +234,11 @@ def create_pairing(address: str, port: int) -> None:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Generar el enlace LAN de Nubara Talk")
-    parser.add_argument("address", help="IPv4 privada del anfitrión")
+    parser.add_argument("address", help="IPv4 privada o de Tailscale del anfitrión, o 'tailscale'")
     parser.add_argument("--port", type=int, default=8776)
     args = parser.parse_args()
     try:
-        create_pairing(args.address, args.port)
+        address = tailscale_ip() if args.address.lower() == "tailscale" else args.address
+        create_pairing(address, args.port)
     except (OSError, RuntimeError, ValueError) as exc:
         parser.exit(1, f"{exc}\n")

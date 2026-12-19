@@ -42,6 +42,11 @@ Todas las rutas de esta guía son relativas a la carpeta de datos de la app:
 | Desarrollo (`npm run dev`) o build de macOS | la raíz del proyecto (`~/Documents/nubara-talk`) |
 | macOS con `NUBARA_ROOT` definido | el valor de `NUBARA_ROOT` |
 | Instalador de Windows | `%LOCALAPPDATA%\com.nubara-talk.app` |
+| Linux (desde el código, `npm run dev`) | la raíz del proyecto |
+
+**Linux** sirve como **visor**: la captura del audio del sistema todavía no existe ahí,
+así que no puede ser anfitrión de una reunión. Como visor no captura nada y funciona igual
+que en macOS o Windows.
 
 ## 3. Averiguar la IPv4 del anfitrión
 
@@ -59,6 +64,18 @@ Windows (PowerShell):
 Get-NetIPAddress -AddressFamily IPv4 -PrefixOrigin Dhcp,Manual | Select-Object InterfaceAlias, IPAddress
 ```
 
+Linux:
+
+```bash
+ip -4 -brief addr
+```
+
+**Con Tailscale** (equipos en redes distintas, ver [Enlace por Tailscale](#enlace-por-tailscale)):
+
+```bash
+tailscale ip -4
+```
+
 ## 4. Generar el enlace en el anfitrión
 
 Desde la raíz del proyecto, con la IPv4 del paso anterior.
@@ -73,6 +90,12 @@ Windows:
 
 ```powershell
 .\.venv\Scripts\python.exe -X utf8 -m src.ui.lan 192.168.1.20
+```
+
+Con Tailscale, en lugar de la IP podés pasar `tailscale` y el comando la lee solo:
+
+```bash
+./.venv/bin/python -m src.ui.lan tailscale
 ```
 
 Otro puerto: agregá `--port 9000` (entre 1024 y 65535, distinto de 8775).
@@ -168,6 +191,38 @@ El hash tiene que ser igual al `fingerprint` de `viewer.json`.
 | Anfitrión | "Usa la IPv4 privada del anfitrión." | Pasaste una IP pública, `0.0.0.0` o IPv6. |
 | Anfitrión | "Instala OpenSSL y agrégalo a PATH en el anfitrión." | Falta `openssl` (paso 1). |
 | Anfitrión | "No se pudieron restringir los permisos de …" | `icacls` falló en Windows. Corré el comando desde una cuenta con permisos sobre la carpeta. |
+
+## Enlace por Tailscale
+
+Para equipos en redes distintas (casa y oficina, por ejemplo) sin abrir puertos en el
+router ni pasar por un servidor en la nube. Tailscale arma una red privada cifrada
+(WireGuard) entre tus equipos; el enlace corre por encima igual que en una LAN, con el
+mismo certificado fijado y el mismo token.
+
+1. Instalá Tailscale en los dos equipos y entrá con la misma cuenta:
+   - macOS: App Store o `brew install --cask tailscale`
+   - Windows: `winget install Tailscale.Tailscale`
+   - Linux: `curl -fsSL https://tailscale.com/install.sh | sh` y `sudo tailscale up`
+2. Comprobá que se ven: `tailscale ping <nombre-del-otro-equipo>`.
+3. En el anfitrión: `python -m src.ui.lan tailscale` (o con la IP `100.x.y.z` a mano).
+4. Copiá `pair.json` al visor como `viewer.json` (paso 5) y reiniciá las dos apps.
+
+Se aceptan IPs del rango `100.64.0.0/10`, el que usa Tailscale. Sólo son alcanzables desde
+tu tailnet, nunca desde internet. La IP de Tailscale de un equipo no cambia aunque cambie
+de red, así que el enlace no se rompe por DHCP como pasa en la LAN.
+
+**Firewall:** en macOS vale el mismo diálogo del paso 6. En Windows la regla del paso 6
+sólo aplica a redes privadas, y la interfaz de Tailscale puede quedar como pública. En vez
+de abrir el puerto en redes públicas, abrilo sólo en la interfaz de Tailscale (PowerShell
+como administrador):
+
+```powershell
+New-NetFirewallRule -DisplayName "Nubara Talk Tailscale" -Direction Inbound -Protocol TCP `
+  -LocalPort 8776 -Action Allow -InterfaceAlias Tailscale
+```
+
+**ACL de Tailscale (opcional):** si compartís la tailnet con otras personas, limitá el
+puerto 8776 del anfitrión a tus equipos en las ACL de la consola de Tailscale.
 
 ## 9. Revocar o desactivar
 

@@ -1022,3 +1022,31 @@ autenticación en el camino local, que hoy no la necesita.
 **Costo aceptado:** el emparejamiento es a mano —copiar un archivo— y la IP queda fija
 en él. Regenerar el enlace cambia el token e invalida al visor anterior. No hay
 descubrimiento automático ni más de un anfitrión por visor.
+
+---
+
+## ADR-050 — El enlace LAN acepta IPs de Tailscale
+
+**Contexto:** el enlace de ADR-049 sólo acepta IPv4 privadas, así que anfitrión y visor
+tienen que estar en la misma red. Para conectarlos desde redes distintas se evaluó un
+servidor puente en la nube (Railway).
+
+**Decisión:** aceptar también el rango `100.64.0.0/10`, el que asigna Tailscale.
+`python -m src.ui.lan tailscale` lee la IP con `tailscale ip -4`. Todo lo demás del enlace
+queda igual: mismo certificado fijado, mismo token, mismo filtro de sólo lectura.
+
+**Por qué no un puente en la nube:** las transcripciones pasarían por un tercero en una
+app que existe para no hacer eso; el certificado fijado deja de proteger el tramo hasta el
+anfitrión y habría que agregar cifrado de extremo a extremo; suma costo, un servicio que
+operar y un punto de falla. Tailscale cifra con WireGuard de equipo a equipo y no hay
+servidor nuestro en el medio.
+
+**Riesgo aceptado:** `100.64.0.0/10` es espacio CGNAT. Algunos operadores lo usan para
+direcciones de clientes, así que esa IP podría ser de la red del operador y no de una
+tailnet. El riesgo es el mismo que con una IP privada en una red ajena: el token y el
+certificado siguen siendo la barrera, no la IP.
+
+**Linux:** sirve como visor. La captura del audio del sistema no existe todavía en Linux y
+`make_source` lo dice con un error legible en vez de intentar cargar el tap de macOS. Los
+tests corren en Linux, Windows y macOS en CI (`.github/workflows/tests.yml`).
+

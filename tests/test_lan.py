@@ -60,7 +60,12 @@ class TestCreatePairing:
         assert second["fingerprint"] == first["fingerprint"]
         assert second["url"] == "wss://192.168.1.21:9000"
 
-    @pytest.mark.parametrize("address", ["8.8.8.8", "0.0.0.0", "224.0.0.1"])
+    def test_acepta_ip_de_tailscale(self) -> None:
+        lan.create_pairing("100.101.102.103", 8776)
+        pairing = lan.load_pairing(Path("data/lan/pair.json"))
+        assert pairing["host"] == "100.101.102.103"
+
+    @pytest.mark.parametrize("address", ["8.8.8.8", "0.0.0.0", "224.0.0.1", "100.63.255.255", "100.128.0.1"])
     def test_rechaza_ip_no_privada(self, address: str) -> None:
         with pytest.raises(ValueError, match="IPv4 privada"):
             lan.create_pairing(address, 8776)
@@ -84,6 +89,65 @@ def test_sin_openssl_da_error_legible(workdir: Path, monkeypatch: pytest.MonkeyP
     monkeypatch.setattr(lan, "restrict", lambda _path: None)
     with pytest.raises(RuntimeError, match="OpenSSL"):
         lan.create_pairing("192.168.1.20", 8776)
+
+
+# ------------------------------------------------------------------ Tailscale
+
+
+@pytest.mark.parametrize(
+    ("address", "expected"),
+    [
+        ("192.168.1.20", True), ("10.0.0.5", True), ("172.16.3.4", True), ("127.0.0.1", True),
+        ("100.64.0.1", True), ("100.127.255.254", True),
+        ("100.63.255.255", False), ("100.128.0.0", False), ("8.8.8.8", False),
+        ("0.0.0.0", False), ("224.0.0.1", False),
+    ],
+)
+def test_reachable_only_inside(address: str, expected: bool) -> None:
+    import ipaddress
+
+    assert lan.reachable_only_inside(ipaddress.IPv4Address(address)) is expected
+
+
+class TestTailscaleIp:
+    @staticmethod
+    def fake_cli(monkeypatch: pytest.MonkeyPatch, stdout: str = "", error: Exception | None = None) -> list:
+        calls: list = []
+
+        def run(cmd, **_kwargs):
+            calls.append(cmd)
+            if error:
+                raise error
+            return subprocess.CompletedProcess(cmd, 0, stdout=stdout, stderr="")
+
+        monkeypatch.setattr(lan.shutil, "which", lambda name: "/usr/bin/tailscale" if name == "tailscale" else None)
+        monkeypatch.setattr(lan.subprocess, "run", run)
+        return calls
+
+    def test_lee_la_ip(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        calls = self.fake_cli(monkeypatch, "100.80.1.2\n")
+        assert lan.tailscale_ip() == "100.80.1.2"
+        assert calls == [["/usr/bin/tailscale", "ip", "-4"]]
+
+    def test_ignora_lo_que_no_es_de_la_tailnet(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.fake_cli(monkeypatch, "basura\n192.168.1.4\n100.90.0.7\n")
+        assert lan.tailscale_ip() == "100.90.0.7"
+
+    def test_sin_ip_asignada(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.fake_cli(monkeypatch, "")
+        with pytest.raises(RuntimeError, match="IPv4 asignada"):
+            lan.tailscale_ip()
+
+    def test_tailscale_detenido(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.fake_cli(monkeypatch, error=subprocess.CalledProcessError(1, "tailscale"))
+        with pytest.raises(RuntimeError, match="no respondió"):
+            lan.tailscale_ip()
+
+    def test_sin_tailscale(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(lan.shutil, "which", lambda _name: None)
+        monkeypatch.setattr(lan, "TAILSCALE_CLI", ("tailscale", "/no/existe/tailscale"))
+        with pytest.raises(RuntimeError, match="No se encontró Tailscale"):
+            lan.tailscale_ip()
 
 
 # ------------------------------------------------------------------ load_pairing

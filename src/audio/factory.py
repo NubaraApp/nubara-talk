@@ -24,6 +24,12 @@ def make_source(track: Track, device: str | int) -> AudioSource:
             from src.audio.wasapi import WasapiLoopbackSource
 
             return WasapiLoopbackSource(track)
+        if sys.platform.startswith("linux"):
+            # En Linux el equipo sirve como visor del enlace LAN, que no captura nada.
+            raise RuntimeError(
+                "La captura del audio del sistema todavía no está disponible en Linux. "
+                "Usa este equipo como visor LAN de un anfitrión macOS o Windows."
+            )
 
         from src.audio.swift_tap import SwiftTapSource
 
