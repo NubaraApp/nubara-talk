@@ -49,9 +49,10 @@ find "$out" -name '__pycache__' -prune -exec rm -rf {} +
 find "$out/python" -depth -type d \( -name test -o -name tests -o -name idlelib \
   -o -name tkinter -o -name turtledemo \) -path '*/lib/python*' -prune -exec rm -rf {} +
 
-# El sidecar tiene que arrancar sin nada del proyecto ni del sistema.
-env -i PATH=/usr/bin:/bin HOME="$HOME" PYTHONPATH="$root/$out" \
-  "$python" -B -X utf8 -c "import src.ui.server, src.audio.pulse, faster_whisper, ctranslate2, mss; print('sidecar OK')"
+# El sidecar tiene que arrancar sin nada del proyecto ni del sistema: desde /, para que
+# `-c` no importe el `src` del checkout. Necesita libportaudio2 instalado.
+(cd / && env -i PATH=/usr/bin:/bin HOME="$HOME" PYTHONPATH="$root/$out" \
+  "$python" -B -X utf8 -c "import src.audio.pulse, faster_whisper, ctranslate2, mss; import src.ui.server as s; assert s.__file__.startswith('$root/$out'), s.__file__; print('sidecar OK')")
 du -sh "$out"
 
 if [ "${SIDECAR_ONLY:-0}" = 1 ]; then

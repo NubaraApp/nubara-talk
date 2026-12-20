@@ -112,7 +112,7 @@ En Ubuntu 22.04 o más nuevo, con Node 22, Rust estable y
 [uv](https://docs.astral.sh/uv/):
 
 ```bash
-sudo apt install libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev build-essential file patchelf
+sudo apt install libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev build-essential file patchelf libportaudio2
 ```
 
 ```bash
