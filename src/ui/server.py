@@ -1058,8 +1058,16 @@ class Hub:
         else:
             spec = self._pick_cli(payload.get("cli"), template.cli)
             images = ()
+        # Sin frases elegidas (la pantalla), el idioma de la reunión sale de lo último que
+        # se dijo: es lo que se está hablando mientras se mira la pantalla.
+        lang_rows = rows
+        if not lang_rows and pantalla and session_id:
+            lang_rows = self._conn.execute(
+                "SELECT lang FROM segments WHERE session_id = ? ORDER BY t_start DESC LIMIT ?",
+                (session_id, PANTALLA_RENGLONES),
+            ).fetchall()
         idioma = answer_language(
-            rows, payload.get("idioma"), template.idioma, payload.get("propio") or "español"
+            lang_rows, payload.get("idioma"), template.idioma, payload.get("propio") or "español"
         )
         prompt = template.render(
             fragmento=fragmento,

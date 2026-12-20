@@ -140,8 +140,9 @@ class ScreenShare:
         screen = mss.MSS()
         monitors = screen.monitors
         # monitors[0] es el lienzo de todos juntos; 1 en adelante, cada pantalla.
-        index = self._monitor if 0 < self._monitor < len(monitors) else 1
-        area = monitors[index]
+        area = pick_monitor(monitors, self._monitor)
+        if area is None:
+            raise RuntimeError("no hay ninguna pantalla para capturar")
 
         def grab() -> tuple[tuple[int, int], bytes]:
             shot = screen.grab(area)
@@ -183,6 +184,25 @@ STILL_MAX_SIDE = 2048
 STILL_QUALITY = 85
 
 
+def pick_monitor(monitors: list, monitor: int) -> dict | None:
+    """La pantalla `monitor` de la lista de mss, o la que haya.
+
+    `monitors[0]` es el lienzo de todas juntas y de 1 en adelante cada pantalla. Mientras
+    macOS reconfigura las pantallas (una que se duerme, se conecta o cambia de
+    resolución) la lista puede llegar sin ninguna pantalla suelta: ahí sirve el lienzo.
+    """
+    if 0 < monitor < len(monitors):
+        return monitors[monitor]
+    if len(monitors) > 1:
+        return monitors[1]
+    return monitors[0] if monitors else None
+
+
+# Una lista de pantallas vacía dura lo que tarda macOS en reconfigurarlas.
+STILL_RETRIES = 5
+STILL_RETRY_S = 0.2
+
+
 def grab_still(
     monitor: int = 1,
     grab: Callable[[], tuple[tuple[int, int], bytes]] | None = None,
@@ -194,10 +214,20 @@ def grab_still(
     if grab is None:
         import mss
 
-        with mss.MSS() as screen:
-            monitors = screen.monitors
-            shot = screen.grab(monitors[monitor if 0 < monitor < len(monitors) else 1])
-            size, bgra = shot.size, shot.bgra
+        area = None
+        for attempt in range(STILL_RETRIES):
+            with mss.MSS() as screen:
+                monitors = screen.monitors
+                area = monitors[monitor] if 0 < monitor < len(monitors) else None
+                if area is None and attempt == STILL_RETRIES - 1:
+                    area = pick_monitor(monitors, monitor)
+                if area is not None:
+                    shot = screen.grab(area)
+                    size, bgra = shot.size, shot.bgra
+                    break
+            time.sleep(STILL_RETRY_S)
+        if area is None:
+            raise RuntimeError("No se encontró ninguna pantalla para capturar.")
     else:
         size, bgra = grab()
     jpeg, _ = encode(size, bgra, max_side=STILL_MAX_SIDE, quality=STILL_QUALITY)

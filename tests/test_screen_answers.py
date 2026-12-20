@@ -183,3 +183,12 @@ def test_captura_fija_bloqueada_avisa(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(capture, "screen_blocker", lambda: capture.MAC_DENIED)
     with pytest.raises(RuntimeError, match="Grabación de pantalla"):
         capture.grab_still(grab=lambda: pytest.fail("no debería capturar"))
+
+
+def test_pick_monitor_sin_pantallas_sueltas_usa_el_lienzo():
+    # Mientras macOS reconfigura las pantallas, mss puede listar sólo el lienzo.
+    lienzo, una, otra = {"id": 0}, {"id": 1}, {"id": 2}
+    assert capture.pick_monitor([lienzo, una, otra], 2) is otra
+    assert capture.pick_monitor([lienzo, una], 3) is una
+    assert capture.pick_monitor([lienzo], 1) is lienzo
+    assert capture.pick_monitor([], 1) is None

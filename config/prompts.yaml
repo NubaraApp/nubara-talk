@@ -168,9 +168,11 @@ prompts:
   # Como Responder: primero una respuesta corta, sin razonar, para tener algo que decir
   # ya; apenas termina, la ventana pide sola `pantalla_ampliar`, que razona y desarrolla.
   # Pensada sobre todo para el ejercicio de código de una entrevista técnica. Ver ADR-056.
+  # Contesta en el idioma de la reunión, como Responder: en una entrevista en inglés la
+  # solución se dice en inglés. Sin frases elegidas, el idioma sale de lo último dicho.
   - id: pantalla
     alcance: pantalla
-    idioma: propio
+    idioma: fragmento
     etiqueta: pantalla
     ampliar_con: pantalla_ampliar
     corto: Pantalla
@@ -214,7 +216,7 @@ prompts:
   # ventana sola cuando termina `pantalla`.
   - id: pantalla_ampliar
     alcance: pantalla
-    idioma: propio
+    idioma: fragmento
     etiqueta: ampliacion
     cli: ollama-razonando
     corto: Ampliar

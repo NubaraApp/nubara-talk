@@ -784,3 +784,24 @@ def test_sin_modelo_local_que_vea_no_se_manda_la_pantalla(
 
     run(scenario())
     assert vision_llm == []
+
+
+def test_la_pantalla_contesta_en_el_idioma_de_la_reunion(hub: Hub, vision_llm: list[dict]) -> None:
+    """En una entrevista en inglés la solución se dice en inglés, aunque yo lea español."""
+    for index in range(1, 4):
+        upsert_segment(hub._conn, "s1", "sys", index, 10.0 + index, 11.0 + index,
+                       "Given an array of meetings, merge the overlapping ones.", "en", "confirmed")
+
+    async def scenario() -> None:
+        hub.bind(asyncio.get_running_loop())
+        pump = asyncio.create_task(hub.pump())
+        try:
+            async with local_window(hub) as ws:
+                await ws.send(screen_ask("p9", idioma="auto", propio="español"))
+                await recv_type(ws, "answer")
+        finally:
+            pump.cancel()
+            await asyncio.gather(pump, return_exceptions=True)
+
+    run(scenario())
+    assert "inglés" in vision_llm[0]["prompt"]
