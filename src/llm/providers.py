@@ -10,6 +10,7 @@ dependencia a un proyecto que ya arrastra torch por otro lado.
 
 from __future__ import annotations
 
+import base64
 import json
 import logging
 import socket
@@ -17,7 +18,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -221,13 +222,44 @@ def ollama_precargar(base: str, modelo: str, keep_alive: Any = "30m") -> None:
         raise LlmError(f"no se pudo precargar {modelo!r} en ollama: {exc}") from exc
 
 
+def _b64(images: Sequence[bytes]) -> list[str]:
+    return [base64.b64encode(image).decode("ascii") for image in images]
+
+
+_VISION: dict[tuple[str, str], bool] = {}
+
+
+def ollama_vision(base: str, modelo: str, timeout: float = SONDEO_S) -> bool:
+    """Si el modelo de ollama entiende imágenes. Lo dice `/api/show` en `capabilities`.
+
+    Se recuerda: lo que sabe hacer un modelo bajado no cambia mientras corre la app. Un
+    ollama viejo que no informa capacidades cuenta como que no ve.
+    """
+    clave = (base, modelo)
+    if clave not in _VISION:
+        try:
+            with _request(f"{base}/api/show", payload={"model": modelo}, timeout=timeout) as res:
+                capacidades = json.loads(res.read()).get("capabilities") or []
+        except (urllib.error.URLError, OSError, ValueError):
+            return False  # sin respuesta no se recuerda: puede ser que ollama esté apagado
+        _VISION[clave] = "vision" in capacidades
+    return _VISION[clave]
+
+
 def _run_ollama(
-    spec: CliSpec, prompt: str, on_chunk: Callable[[str], None] | None, timeout_s: float
+    spec: CliSpec,
+    prompt: str,
+    on_chunk: Callable[[str], None] | None,
+    timeout_s: float,
+    images: Sequence[bytes] = (),
 ) -> str:
     opciones = dict(spec.opciones)
+    mensaje: dict[str, Any] = {"role": "user", "content": prompt}
+    if images:
+        mensaje["images"] = _b64(images)
     payload: dict[str, Any] = {
         "model": spec.modelo,
-        "messages": [{"role": "user", "content": prompt}],
+        "messages": [mensaje],
         "stream": True,
         "keep_alive": opciones.pop("keep_alive", "30m"),
     }
@@ -292,13 +324,23 @@ def openai_models(spec: CliSpec, timeout: float = SONDEO_S) -> list[str]:
 
 
 def _run_openai(
-    spec: CliSpec, prompt: str, on_chunk: Callable[[str], None] | None, timeout_s: float
+    spec: CliSpec,
+    prompt: str,
+    on_chunk: Callable[[str], None] | None,
+    timeout_s: float,
+    images: Sequence[bytes] = (),
 ) -> str:
     clave = _clave(spec)
     headers = {"Authorization": f"Bearer {clave}"} if clave else {}
+    contenido: Any = prompt
+    if images:
+        contenido = [{"type": "text", "text": prompt}] + [
+            {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{dato}"}}
+            for dato in _b64(images)
+        ]
     payload: dict[str, Any] = {
         "model": spec.modelo,
-        "messages": [{"role": "user", "content": prompt}],
+        "messages": [{"role": "user", "content": contenido}],
         "stream": True,
         **{k: v for k, v in spec.opciones.items() if k not in ("keep_alive", "think")},
     }
@@ -332,13 +374,23 @@ def _run_openai(
 # ---------------------------------------------------------------------- Anthropic
 
 def _run_anthropic(
-    spec: CliSpec, prompt: str, on_chunk: Callable[[str], None] | None, timeout_s: float
+    spec: CliSpec,
+    prompt: str,
+    on_chunk: Callable[[str], None] | None,
+    timeout_s: float,
+    images: Sequence[bytes] = (),
 ) -> str:
     clave = _clave(spec)
+    contenido: Any = prompt
+    if images:
+        contenido = [
+            {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": dato}}
+            for dato in _b64(images)
+        ] + [{"type": "text", "text": prompt}]
     payload: dict[str, Any] = {
         "model": spec.modelo,
         "max_tokens": int(spec.opciones.get("max_tokens", 4096)),
-        "messages": [{"role": "user", "content": prompt}],
+        "messages": [{"role": "user", "content": contenido}],
         "stream": True,
     }
     if "temperature" in spec.opciones:
@@ -386,12 +438,16 @@ def run(
     prompt: str,
     on_chunk: Callable[[str], None] | None = None,
     timeout_s: float = 120.0,
+    images: Sequence[bytes] = (),
 ) -> str:
-    """Manda el prompt por HTTP y devuelve el texto. Las CLI no pasan por acá."""
+    """Manda el prompt por HTTP y devuelve el texto. Las CLI no pasan por acá.
+
+    `images` son JPEG que van junto al prompt, para los modelos que ven (ADR-055).
+    """
     runner = RUNNERS.get(spec.tipo)
     if runner is None:
         raise LlmError(f"{spec.etiqueta}: no sé hablar con un modelo de tipo {spec.tipo!r}.")
-    texto = runner(spec, prompt, on_chunk, timeout_s).strip()
+    texto = runner(spec, prompt, on_chunk, timeout_s, images).strip()
     if not texto:
         raise LlmError(f"{spec.etiqueta}: contestó vacío.")
     return texto
@@ -486,6 +542,21 @@ def _status(spec: CliSpec) -> Estado:
         return Estado(ERROR, str(exc))
 
     return Estado(ERROR, f"tipo desconocido: {spec.tipo!r}")
+
+
+def ve_imagenes(spec: CliSpec) -> bool:
+    """Si a este modelo se le puede mandar una captura de pantalla.
+
+    Sólo modelos locales: la pantalla puede mostrar cualquier cosa —mails, otras
+    ventanas, claves— y no sale de la máquina. Una CLI recibe texto por stdin, así que
+    tampoco. En ollama se pregunta; un servidor compatible con OpenAI no informa qué
+    sabe hacer el modelo, así que se le cree al usuario que lo puso. Ver ADR-055.
+    """
+    if not spec.local:
+        return False
+    if spec.tipo == "ollama":
+        return ollama_vision(spec.base, spec.modelo)
+    return spec.tipo == "openai"
 
 
 def ready(spec: CliSpec, max_age: float = 0.0) -> bool:

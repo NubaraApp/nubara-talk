@@ -75,6 +75,8 @@
   --tag-pregunta-surface: #e7f4f5;
   --tag-titulo: #a05a7a;
   --tag-titulo-surface: #f9edf3;
+  --tag-pantalla: #5b6bb5;
+  --tag-pantalla-surface: #eef0fa;
 
   /* Forma */
   --radius: 12px;
@@ -147,6 +149,8 @@
   --tag-pregunta-surface: #1c3336;
   --tag-titulo: #e2a2c0;
   --tag-titulo-surface: #3a2632;
+  --tag-pantalla: #a9b4ec;
+  --tag-pantalla-surface: #262b44;
 
   --shadow: 0 14px 34px rgb(0 0 0 / 25%);
   --shadow-sm: 0 4px 13px rgb(0 0 0 / 18%);

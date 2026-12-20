@@ -32,7 +32,7 @@ from src.llm import bridge, keys, models, providers
 from src.llm.paths import ensure_path
 from src.llm.prompts import Config as PromptConfig
 from src.llm.prompts import load as load_prompts
-from src.screen.capture import ScreenShare, screen_blocker
+from src.screen.capture import ScreenShare, grab_still, screen_blocker
 from src.store.db import (
     DEFAULT_DB_PATH,
     answers_for_session,
@@ -275,6 +275,24 @@ def chunk_lines(lines: list[str], limit: int = MAX_CHARS_TRAMO) -> list[str]:
     if current:
         chunks.append("\n".join(current))
     return chunks
+
+
+# La pantalla (ADR-055). Cuántos renglones de lo último que se dijo van con la captura,
+# qué se pregunta si no se escribió nada, y qué se contesta cuando no se puede.
+PANTALLA_RENGLONES = 20
+PREGUNTA_PANTALLA = (
+    "¿Qué se está viendo en la pantalla, qué es lo importante, y qué convendría decir o "
+    "hacer ahora?"
+)
+PANTALLA_NO_COMPARTIDA = (
+    "El anfitrión no está compartiendo la pantalla. Para que el modelo la mire desde el "
+    "visor, primero hay que compartirla desde el anfitrión."
+)
+SIN_MODELO_QUE_VE = (
+    "Ningún modelo local que vea imágenes está listo. La captura de pantalla sólo se le "
+    "manda a un modelo local, para que no salga de la máquina: bajá uno con visión "
+    "(gemma4, qwen2.5vl, llava) en Ajustes ▸ Modelos."
+)
 
 
 def answer_language(
@@ -949,6 +967,17 @@ class Hub:
                 return candidate
         return bridge.pick(self._prompts.candidates)
 
+    def _pick_vision(self, *wanted: str | None) -> Any:
+        """Como `_pick_cli`, pero sólo entre los modelos locales que ven. Ver ADR-055."""
+        for name in wanted:
+            spec = next((c for c in self._prompts.candidates if c.id == name), None)
+            if spec and bridge.available(spec) and providers.ve_imagenes(spec):
+                return spec
+        for spec in self._prompts.candidates:
+            if bridge.available(spec) and providers.ve_imagenes(spec):
+                return spec
+        raise providers.NoModelReady(SIN_MODELO_QUE_VE)
+
     def ask(self, payload: dict[str, Any]) -> dict[str, Any]:
         """Arma el prompt con los segmentos elegidos y lo manda a la CLI."""
         template = self._prompts.prompts.get(payload.get("template", ""))
@@ -959,6 +988,15 @@ class Hub:
         pregunta = (payload.get("pregunta") or "").strip()
         if template.usa_pregunta and not pregunta:
             raise RuntimeError("Escribí la pregunta antes de mandarla.")
+
+        pantalla = template.usa_pantalla
+        if pantalla:
+            # Un visor ve la pantalla sólo si el anfitrión la comparte. Pedirle al modelo
+            # que la describa sería verla por otro camino, sin que el anfitrión lo sepa.
+            # `remoto` lo pone `atender` según de dónde vino el pedido, no la ventana.
+            if payload.get("remoto") and not self.screen_sharing:
+                raise RuntimeError(PANTALLA_NO_COMPARTIDA)
+            pregunta = pregunta or PREGUNTA_PANTALLA
 
         keys = payload.get("keys") or []
         rows: list[sqlite3.Row] = []
@@ -987,6 +1025,13 @@ class Hub:
             )
         elif keys:
             raise RuntimeError("Los fragmentos elegidos no están en la base todavía.")
+        elif pantalla:
+            # Con la pantalla alcanza con lo último que se dijo: es lo que le da sentido a
+            # lo que se está mirando. La reunión puede no haber empezado todavía.
+            lines, keys = self.session_lines(session_id) if session_id else ([], [])
+            lines, keys = lines[-PANTALLA_RENGLONES:], keys[-PANTALLA_RENGLONES:]
+            fragmento = "\n".join(lines) or "(todavía no se dijo nada)"
+            contexto = ""
         elif template.usa_pregunta:
             # Preguntar sin elegir nada es preguntar sobre la reunión: es lo que uno
             # espera de una barra que dice "preguntá lo que quieras". Si la reunión no
@@ -1005,7 +1050,14 @@ class Hub:
         else:
             raise RuntimeError("No hay ningún fragmento seleccionado.")
 
-        spec = self._pick_cli(payload.get("cli"), template.cli)
+        if pantalla:
+            spec = self._pick_vision(payload.get("cli"), template.cli)
+            # Antes de `answer_start`: si no hay permiso, el error llega sin tarjeta
+            # colgada en ninguna ventana.
+            images: tuple[bytes, ...] = (grab_still(),)
+        else:
+            spec = self._pick_cli(payload.get("cli"), template.cli)
+            images = ()
         idioma = answer_language(
             rows, payload.get("idioma"), template.idioma, payload.get("propio") or "español"
         )
@@ -1040,6 +1092,7 @@ class Hub:
         response = cli.run(
             prompt,
             on_chunk=lambda piece: self.emit("answer_chunk", session_id=session_id, text=piece),
+            images=images,
         )
 
         created_at = time.time()
@@ -1354,6 +1407,9 @@ async def atender(hub: Hub, client: Client, raw: Any) -> None:
     try:
         message = json.loads(raw)
         req, kind = message.get("req"), message.get("type")
+        # De dónde vino lo dice el socket, nunca el mensaje: un visor no puede hacerse
+        # pasar por la ventana del anfitrión.
+        message["remoto"] = client.remote
         await dispatch(hub, client, message)
     except asyncio.CancelledError:
         raise

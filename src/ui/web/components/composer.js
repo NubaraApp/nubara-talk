@@ -25,6 +25,7 @@ export function createComposer({
   onAsk,
   onQuestion,
   onSummarize,
+  onScreen,
   onClear,
 }) {
   bindDropdown(recipes);
@@ -77,8 +78,9 @@ export function createComposer({
      *  de arriba entran de a cuatro o cinco; acá está el catálogo completo, con lo que
      *  hace cada una escrito al lado. */
     setRecipes(templates) {
-      const sobreLoElegido = templates.filter((template) => template.alcance !== "sesion");
+      const sobreLoElegido = templates.filter((template) => !template.alcance || template.alcance === "fragmento");
       const sobreLaReunion = templates.filter((template) => template.alcance === "sesion");
+      const sobreLaPantalla = templates.filter((template) => template.alcance === "pantalla");
 
       render(
         recipesList,
@@ -87,6 +89,8 @@ export function createComposer({
           ...sobreLoElegido.map((template) => recipeRow(template, fromMenu(() => onAsk(template.id)))),
           sobreLaReunion.length ? h("p", { class: "recipes-group", text: "Sobre la reunión entera" }) : null,
           ...sobreLaReunion.map((template) => recipeRow(template, fromMenu(onSummarize))),
+          sobreLaPantalla.length ? h("p", { class: "recipes-group", text: "Sobre la pantalla" }) : null,
+          ...sobreLaPantalla.map((template) => recipeRow(template, fromMenu(onScreen))),
         ].filter(Boolean),
       );
     },
@@ -126,6 +130,12 @@ export function createComposer({
     trigger: () => chips.querySelector("button")?.click(),
 
     focus: () => input.focus(),
+    /** Lo escrito en el campo, que se vacía: lo usa el botón de la pantalla como pregunta. */
+    takeText() {
+      const text = input.value.trim();
+      input.value = "";
+      return text;
+    },
     keys: () => selection.keys || [],
     cli: () => cli.value || null,
     idioma: () => idioma.value,

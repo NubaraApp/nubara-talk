@@ -125,7 +125,7 @@ Windows. Variantes útiles:
 ### 1.4 Resultado esperado
 
 ```
-113 passed, 2 skipped
+128 passed, 2 skipped
 ```
 
 Los 2 `SKIPPED` son los de permisos POSIX (`test_permisos_solo_del_usuario` y
@@ -137,7 +137,7 @@ Qué cubre cada archivo:
 | Archivo | Tests | Qué pasa en Windows |
 |---|---|---|
 | `tests/test_lan.py` | 41 | `create_pairing` corre `openssl` e `icacls` **reales** sobre una carpeta temporal. `TestRestrictWindows` simula `icacls` para probar los casos de error. |
-| `tests/test_lan_integration.py` | 30 | Anfitrión y visor reales en `127.0.0.1` con TLS: lectura, eventos, pantalla, pedidos al LLM desde el visor, escrituras bloqueadas, token y certificado falsos, reconexión, avisos de arranque. |
+| `tests/test_lan_integration.py` | 34 | Anfitrión y visor reales en `127.0.0.1` con TLS: lectura, eventos, pantalla, pedidos al LLM desde el visor, el modelo mirando la pantalla, escrituras bloqueadas, token y certificado falsos, reconexión, avisos de arranque. |
 
 ### 1.5 Comprobar los permisos a mano
 

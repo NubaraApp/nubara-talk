@@ -21,3 +21,4 @@
 .tag[data-tag="resumen"]    { --tag-fg: var(--tag-resumen);    --tag-surface: var(--tag-resumen-surface); }
 .tag[data-tag="pregunta"]   { --tag-fg: var(--tag-pregunta);   --tag-surface: var(--tag-pregunta-surface); }
 .tag[data-tag="titulo"]     { --tag-fg: var(--tag-titulo);     --tag-surface: var(--tag-titulo-surface); }
+.tag[data-tag="pantalla"]   { --tag-fg: var(--tag-pantalla);   --tag-surface: var(--tag-pantalla-surface); }

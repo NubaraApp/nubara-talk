@@ -4,8 +4,9 @@
  * comparte por LAN. En el visor es un panel flotante con el último JPEG que llegó, que
  * se puede ampliar. No hay video: son imágenes sueltas, una o dos por segundo.
  */
-export function createScreen({ shareButton, viewButton, panel, image, empty, age, sizeButton, closeButton, send, notify }) {
+export function createScreen({ shareButton, viewButton, askButton, panel, image, empty, age, sizeButton, closeButton, send, notify, onAsk }) {
   let viewer = false;
+  let canAsk = false;
   let lanHost = false;
   let sharing = false;
   let currentUrl = null;
@@ -13,6 +14,7 @@ export function createScreen({ shareButton, viewButton, panel, image, empty, age
   let userClosed = false;
 
   shareButton.addEventListener("click", () => send({ type: "screen_share", on: !sharing }));
+  askButton.addEventListener("click", () => onAsk());
   viewButton.addEventListener("click", () => {
     userClosed = false;
     panel.classList.remove("hidden");
@@ -43,6 +45,10 @@ export function createScreen({ shareButton, viewButton, panel, image, empty, age
     shareButton.setAttribute("aria-pressed", String(sharing));
 
     viewButton.classList.toggle("hidden", !viewer || !sharing);
+    // El visor sólo puede pedir que el modelo mire la pantalla mientras el anfitrión la
+    // comparte: el sidecar lo rechaza igual, pero el botón no tiene que invitar a eso.
+    // Ver ADR-055.
+    askButton.classList.toggle("hidden", !canAsk || (viewer && !sharing));
     if (!viewer) return void panel.classList.add("hidden");
     if (sharing && !userClosed) panel.classList.remove("hidden");
     if (!sharing) {
@@ -61,6 +67,11 @@ export function createScreen({ shareButton, viewButton, panel, image, empty, age
   }
 
   return {
+    /** Si el catálogo trae una plantilla que mira la pantalla. */
+    setAskAvailable(available) {
+      canAsk = Boolean(available);
+      paint();
+    },
     /** El modo de la ventana: visor LAN o equipo propio. */
     setViewer(isViewer) {
       viewer = isViewer;

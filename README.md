@@ -271,7 +271,10 @@ un PC con Windows: [docs/TESTING_WINDOWS.md](docs/TESTING_WINDOWS.md#3-prueba-ma
 
 El anfitrión también puede compartir su pantalla con el visor (una o dos imágenes por
 segundo, sólo cuando cambia): botón **Compartir pantalla**. Ver
-[docs/SETUP_LAN.md](docs/SETUP_LAN.md#compartir-la-pantalla).
+[docs/SETUP_LAN.md](docs/SETUP_LAN.md#compartir-la-pantalla). Con **Explicar pantalla**,
+el modelo local del anfitrión mira la pantalla y lo último que se dijo, y contesta en las
+dos ventanas; la captura no sale del anfitrión. Ver
+[docs/SETUP_LAN.md](docs/SETUP_LAN.md#que-el-modelo-mire-la-pantalla).
 
 ¿Equipos en redes distintas? Instala Tailscale en los dos y usa la IP `100.x.y.z` del
 anfitrión, o pasa `tailscale` en lugar de la IP. Detalle en

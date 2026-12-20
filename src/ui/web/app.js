@@ -33,7 +33,8 @@ const pickable = (template) =>
 /** Qué plantillas se ofrecen sobre una frase: las que se pueden pedir y no corren sobre
  *  la reunión entera. Un resumen de toda la reunión colgado de una sola frase no querría
  *  decir nada; ese va por el botón de arriba. */
-const perTurn = (template) => pickable(template) && template.alcance !== "sesion";
+const perTurn = (template) =>
+  pickable(template) && template.alcance !== "sesion" && template.alcance !== "pantalla";
 
 const state = {
   running: false,
@@ -72,6 +73,7 @@ const socket = createSocket({
 const screen = createScreen({
   shareButton: el("share-screen"),
   viewButton: el("view-screen"),
+  askButton: el("ask-screen"),
   panel: el("screen-panel"),
   image: el("screen-img"),
   empty: el("screen-empty"),
@@ -80,6 +82,7 @@ const screen = createScreen({
   closeButton: el("screen-close"),
   send: (message) => socket.send(message),
   notify: (message) => toast(message),
+  onAsk: () => askScreen(),
 });
 
 const settings = createSettings({
@@ -132,6 +135,7 @@ const composer = createComposer({
   onAsk: (template) => askSelection(template),
   onQuestion: askQuestion,
   onSummarize: () => summarize(),
+  onScreen: () => askScreen(),
   onClear: () => transcript.clearSelection(),
 });
 
@@ -202,6 +206,32 @@ function askQuestion(pregunta) {
   if (!template) return toast("No hay ninguna plantilla que reciba preguntas.");
   if (!currentSession()) return toast("Abrí una reunión antes de preguntar.");
   askKeys(template.id, transcript.selection().keys, { pregunta });
+}
+
+/** Que el modelo local del anfitrión mire su pantalla. Ver ADR-055.
+ *
+ * Va con lo último que se dijo, no con lo elegido; si hay algo escrito en la barra, es
+ * la pregunta. La captura la toma el anfitrión: desde el visor viaja sólo el pedido. */
+function askScreen() {
+  const template = [...templatesById.values()].find((entry) => entry.alcance === "pantalla");
+  if (!template) return toast("No hay ninguna plantilla para la pantalla.");
+  const session = currentSession();
+  if (!session) return toast("Abrí una reunión antes de pedirle que mire la pantalla.");
+  const pregunta = composer.takeText();
+  const req = nextReq();
+  answers.queue({ req, template: template.id, pregunta, fragmento: "Pantalla y lo último que se dijo", keys: [] });
+  socket.send({
+    type: "ask",
+    req,
+    template: template.id,
+    cli: composer.cli(),
+    idioma: composer.idioma(),
+    propio: myLang(),
+    session_id: session,
+    instrucciones: instructions.value(),
+    keys: [],
+    pregunta,
+  });
 }
 
 /** Cada pedido al LLM lleva un `req` propio, y el sidecar lo devuelve en todo lo que
@@ -345,6 +375,7 @@ function onPrompts(msg) {
   composer.setRecipes(msg.templates.filter(pickable));
   composer.setClis(msg.clis);
   answers.setTemplates(msg.templates);
+  screen.setAskAvailable(msg.templates.some((template) => template.alcance === "pantalla"));
 }
 
 function onAnswer(msg) {

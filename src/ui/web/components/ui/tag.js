@@ -14,6 +14,7 @@ const NOMBRES = {
   resumen: "Resumen",
   pregunta: "Pregunta",
   titulo: "Título",
+  pantalla: "Pantalla",
 };
 
 export const tagName = (tag) => NOMBRES[tag] || NOMBRES.respuesta;

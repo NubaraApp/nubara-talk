@@ -174,3 +174,31 @@ class ScreenShare:
                 self._stop.wait(max(0.0, self._interval - (time.monotonic() - began)))
         finally:
             close()
+
+
+# La captura que se le pasa al modelo, distinta de la que viaja al visor: una sola, más
+# grande y con menos compresión. El modelo tiene que poder leer el texto de la pantalla,
+# y el JPEG del visor (1600 px, calidad 70) lo deja borroso. Ver ADR-055.
+STILL_MAX_SIDE = 2048
+STILL_QUALITY = 85
+
+
+def grab_still(
+    monitor: int = 1,
+    grab: Callable[[], tuple[tuple[int, int], bytes]] | None = None,
+) -> bytes:
+    """Un JPEG de la pantalla entera, ahora. Levanta si no se puede capturar."""
+    problem = screen_blocker()
+    if problem:
+        raise RuntimeError(problem)
+    if grab is None:
+        import mss
+
+        with mss.MSS() as screen:
+            monitors = screen.monitors
+            shot = screen.grab(monitors[monitor if 0 < monitor < len(monitors) else 1])
+            size, bgra = shot.size, shot.bgra
+    else:
+        size, bgra = grab()
+    jpeg, _ = encode(size, bgra, max_side=STILL_MAX_SIDE, quality=STILL_QUALITY)
+    return jpeg

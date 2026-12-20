@@ -1173,3 +1173,38 @@ anfitrión; con un modelo de API eso gasta crédito. El visor elige entre los mo
 configurados en el anfitrión, pero nunca ve sus claves. Las instrucciones de la reunión
 siguen siendo del anfitrión.
 
+## ADR-055 — El modelo local del anfitrión puede mirar su pantalla
+
+**Decisión:** un botón **Explicar pantalla** le pasa al modelo una captura de la pantalla
+del anfitrión junto con los últimos 20 renglones de la reunión y, si hay, la pregunta
+escrita en la barra. Es la plantilla `pantalla` de `config/prompts.yaml`, con
+`alcance: pantalla`. Funciona en el anfitrión y desde el visor LAN, y la respuesta va a
+todas las ventanas como cualquier otra (ADR-054).
+
+**Todo en el anfitrión:** el visor sólo manda el pedido. La captura la toma el anfitrión
+en el momento, a 2048 px y calidad 85 (`grab_still` en `src/screen/capture.py`). No se
+usa el JPEG que viaja al visor: con 1600 px y calidad 70 el texto queda borroso para el
+modelo. Así un PC liviano usa el modelo con visión de la Mac (gemma4 en ollama, ~1 s
+por respuesta) sin correr uno propio.
+
+**Sólo modelos locales:** la pantalla puede mostrar cualquier cosa: mails, otras
+ventanas, claves. La captura se manda únicamente a un modelo `local: true` que vea
+imágenes (`providers.ve_imagenes`): ollama lo informa en `/api/show` (`capabilities`
+incluye `vision`), y a un servidor local compatible con OpenAI se le cree. Una CLI no
+recibe imágenes. Si no hay ninguno listo, el error dice cuál bajar. La captura no se
+guarda: la respuesta sí, con lo que se dijo como fragmento.
+
+**El visor no espía:** desde el visor sólo se puede pedir mientras el anfitrión comparte
+la pantalla (ADR-052). Si no, que el modelo describa la pantalla sería verla por otro
+camino sin que el anfitrión lo sepa. Si el pedido viene del visor no lo dice el mensaje:
+lo marca `atender` según el socket, así que un visor no puede hacerse pasar por la
+ventana local.
+
+**Proveedores:** `providers.run(..., images=[jpeg])` arma el formato de cada API: `images`
+en base64 para ollama, `image_url` con data URL para OpenAI y un bloque `image` para
+Anthropic. Anthropic queda listo para cuando haga falta, pero hoy nunca recibe la
+pantalla porque no es local.
+
+**Fuera de alcance:** respuestas de pantalla sin botón de ampliar (ampliar no llevaría
+la imagen), capturar otro monitor que no sea el principal, y Wayland (ADR-053).
+

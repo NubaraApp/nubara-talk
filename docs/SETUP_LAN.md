@@ -242,6 +242,23 @@ el más potente. Ver ADR-054.
   en fila; más se rechazan con un aviso.
 - Las instrucciones de la reunión las pone el anfitrión: el visor no las ve ni las edita.
 
+## Que el modelo mire la pantalla
+
+El botón **Explicar pantalla** le pasa al modelo del anfitrión una captura de su pantalla
+junto con lo último que se dijo. Si escribiste algo en la barra de preguntas, va como
+pregunta ("¿qué número está resaltado?"). Si no, el modelo explica qué se ve y qué
+convendría decir o hacer. Ver ADR-055.
+
+- **Desde el visor** aparece sólo mientras el anfitrión comparte la pantalla. El visor
+  manda el pedido y la Mac captura, consulta a su modelo y devuelve la respuesta a las
+  dos ventanas. El PC del visor no necesita un modelo propio.
+- **Sólo modelos locales con visión.** La captura nunca sale del anfitrión: se le manda a
+  un modelo local que vea imágenes (gemma4, qwen2.5vl o llava en ollama). Con un modelo
+  remoto o una CLI no se manda, y la app avisa qué bajar en Ajustes ▸ Modelos.
+- **La captura no se guarda.** Queda la respuesta, como cualquier otra.
+- **macOS:** usa el mismo permiso de **Grabación de pantalla y audio** que compartir la
+  pantalla.
+
 ## Compartir la pantalla
 
 El anfitrión puede mandar su pantalla al visor: una o dos imágenes por segundo, sólo
@@ -288,6 +305,9 @@ anfitrión. Al cerrar la app del anfitrión se deja de compartir.
   configuración de modelos, claves ni estados internos.
 - Quien tenga `viewer.json` puede hacer que el LLM del anfitrión conteste, lo que con un
   modelo de API gasta crédito de esa cuenta.
+- El visor puede pedir que el modelo mire la pantalla del anfitrión sólo mientras el
+  anfitrión la comparte. Esa captura va únicamente a un modelo local. Que el pedido
+  viene del visor lo decide el socket, no el mensaje.
 - **No** protege contra quien tenga `viewer.json` o acceso a tu usuario en el
   anfitrión. Tampoco limita cuántos visores usan el mismo archivo.
 

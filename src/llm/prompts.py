@@ -30,7 +30,8 @@ PLACEHOLDERS = frozenset(
 # distinguir de un vistazo una ampliación de una traducción cuando el panel ya tiene
 # diez tarjetas parecidas. Ver ADR-040.
 ETIQUETAS = frozenset(
-    {"respuesta", "ampliacion", "traduccion", "explicacion", "resumen", "pregunta", "titulo"}
+    {"respuesta", "ampliacion", "traduccion", "explicacion", "resumen", "pregunta", "titulo",
+     "pantalla"}
 )
 
 
@@ -55,6 +56,8 @@ class PromptTemplate:
     # "fragmento" (corre sobre las frases elegidas) o "sesion" (corre sobre la reunión
     # entera, desde el botón de resumen). Las de sesión no se ofrecen como botón encima
     # de cada frase: sobre una sola frase no querrían decir nada.
+    # "pantalla" corre sobre una captura de la pantalla del anfitrión más lo último que
+    # se dijo, y sólo con un modelo local que ve. Tiene su propio botón. Ver ADR-055.
     alcance: str = "fragmento"
     # Familia a la que pertenece la respuesta, para etiquetarla en el panel.
     etiqueta: str = "respuesta"
@@ -78,7 +81,13 @@ class PromptTemplate:
         Tampoco se ofrece como botón: sin el texto que escribe el usuario, el prompt
         queda preguntando la nada.
         """
-        return "{pregunta}" in self.plantilla
+        return "{pregunta}" in self.plantilla and not self.usa_pantalla
+
+    @property
+    def usa_pantalla(self) -> bool:
+        """Si va con una captura de la pantalla. La pregunta es opcional: sin ella, el
+        sidecar pone una por defecto."""
+        return self.alcance == "pantalla"
 
     def render(
         self,
@@ -162,10 +171,10 @@ def load(path: Path | str = DEFAULT_CONFIG, catalog: Path | str | None = None) -
                 f"{path}: el prompt {template.id!r} tiene idioma={template.idioma!r}. "
                 f"Sólo valen 'fragmento' y 'propio'."
             )
-        if template.alcance not in ("fragmento", "sesion"):
+        if template.alcance not in ("fragmento", "sesion", "pantalla"):
             raise RuntimeError(
                 f"{path}: el prompt {template.id!r} tiene alcance={template.alcance!r}. "
-                f"Sólo valen 'fragmento' y 'sesion'."
+                f"Sólo valen 'fragmento', 'sesion' y 'pantalla'."
             )
         if template.etiqueta not in ETIQUETAS:
             raise RuntimeError(

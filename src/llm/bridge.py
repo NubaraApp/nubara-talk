@@ -15,7 +15,7 @@ import re
 import subprocess
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 from src.llm import providers
@@ -63,7 +63,12 @@ class LlmCli:
         self.spec = spec
         self.timeout_s = timeout_s
 
-    def run(self, prompt: str, on_chunk: Callable[[str], None] | None = None) -> LlmResponse:
+    def run(
+        self,
+        prompt: str,
+        on_chunk: Callable[[str], None] | None = None,
+        images: Sequence[bytes] = (),
+    ) -> LlmResponse:
         """Manda el prompt por stdin y devuelve la respuesta limpia.
 
         Por stdin y no por argv: un fragmento de reunión largo excede el límite de tamaño
@@ -72,12 +77,16 @@ class LlmCli:
 
         Si se pasa `on_chunk`, se llama con cada trozo nuevo de texto a medida que sale.
         La respuesta completa tarda lo mismo, pero se puede empezar a leer antes.
+
+        `images` son JPEG para un modelo que ve. Una CLI no las puede recibir.
         """
+        if images and self.spec.tipo == "cli":
+            raise LlmError(f"{self.spec.etiqueta}: una CLI no puede recibir imágenes.")
         if self.spec.tipo != "cli":
             # Todo lo que no es un binario va por HTTP: ollama, cualquier servidor con la
             # API de OpenAI, Anthropic. El streaming se ve igual del lado de la ventana.
             t0 = time.monotonic()
-            texto = providers.run(self.spec, prompt, on_chunk, self.timeout_s)
+            texto = providers.run(self.spec, prompt, on_chunk, self.timeout_s, images)
             return LlmResponse(
                 cli_id=self.spec.id, text=texto, elapsed=time.monotonic() - t0
             )

@@ -127,7 +127,7 @@ export function createAnswersPanel({ container, counter, filters, emptyHint, onA
    *  la reunión entera, no: pediría desarrollar una respuesta a una reunión completa. */
   function fillActions(card) {
     const own = templates.find((template) => template.id === card.dataset.template);
-    const expandable = own?.alcance === "sesion" ? [] : templates.filter((template) => template.usa_respuesta);
+    const expandable = own?.alcance === "sesion" || own?.alcance === "pantalla" ? [] : templates.filter((template) => template.usa_respuesta);
 
     card.setActions([
       ...expandable.map((template) =>

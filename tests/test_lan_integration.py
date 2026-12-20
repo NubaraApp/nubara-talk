@@ -636,3 +636,121 @@ def test_visor_no_llena_la_fila_del_anfitrion(
             release.set()
 
     run(scenario())
+
+
+# ------------------------------------------------------ el modelo mira la pantalla (ADR-055)
+
+
+@pytest.fixture
+def vision_llm(hub: Hub, monkeypatch: pytest.MonkeyPatch) -> list[dict]:
+    """`hub.ask` de verdad; afuera quedan la captura y la llamada HTTP al modelo."""
+    from src.llm import bridge, providers
+    from src.ui import server
+
+    calls: list[dict] = []
+
+    def fake_run(spec, prompt, on_chunk=None, timeout_s=120.0, images=()):
+        calls.append({"spec": spec.id, "prompt": prompt, "images": list(images)})
+        if on_chunk:
+            on_chunk("En pantalla ")
+        return "En pantalla hay una planilla."
+
+    monkeypatch.setattr(server, "grab_still", lambda: b"JPEG-DE-PRUEBA")
+    monkeypatch.setattr(bridge, "available", lambda spec: True)
+    monkeypatch.setattr(providers, "ve_imagenes", lambda spec: spec.tipo == "ollama")
+    monkeypatch.setattr(providers, "run", fake_run)
+    return calls
+
+
+async def recv_text_type(ws, kind: str) -> dict:
+    """Como `recv_type`, salteando los frames de la pantalla que llegan en el medio."""
+    async with asyncio.timeout(TIMEOUT):
+        while True:
+            message = await ws.recv()
+            if isinstance(message, str) and json.loads(message).get("type") == kind:
+                return json.loads(message)
+
+
+def screen_ask(req: str, **extra: Any) -> str:
+    return json.dumps({"type": "ask", "req": req, "template": "pantalla", "session_id": "s1",
+                       "keys": [], **extra})
+
+
+def test_anfitrion_pide_que_el_modelo_mire_su_pantalla(hub: Hub, vision_llm: list[dict]) -> None:
+    async def scenario() -> None:
+        hub.bind(asyncio.get_running_loop())
+        pump = asyncio.create_task(hub.pump())
+        try:
+            async with local_window(hub) as ws:
+                await ws.send(screen_ask("p1", pregunta="¿Qué número está resaltado?"))
+                start = await recv_type(ws, "answer_start")
+                assert start["template"] == "pantalla" and start["local"] is True
+                answer = await recv_type(ws, "answer")
+                assert answer["text"] == "En pantalla hay una planilla."
+        finally:
+            pump.cancel()
+            await asyncio.gather(pump, return_exceptions=True)
+
+    run(scenario())
+    call = vision_llm[0]
+    assert call["images"] == [b"JPEG-DE-PRUEBA"]
+    # Va lo último que se dijo y la pregunta escrita.
+    assert "hola desde el anfitrión" in call["prompt"]
+    assert "¿Qué número está resaltado?" in call["prompt"]
+    assert call["spec"] == "ollama"
+
+
+def test_visor_no_puede_pedir_la_pantalla_si_no_se_comparte(
+    hub: Hub, pairing: dict, vision_llm: list[dict]
+) -> None:
+    async def scenario() -> None:
+        async with running_host(hub, pairing), direct(pairing, pairing["token"]) as ws:
+            await recv_type(ws, "state")
+            # Decir que viene de la ventana local no sirve: lo decide el socket.
+            await ws.send(screen_ask("p2", remoto=False))
+            error = await recv_type(ws, "error")
+            assert error["req"] == "p2" and "no está compartiendo" in error["message"]
+
+    run(scenario())
+    assert vision_llm == []
+
+
+def test_visor_pide_la_pantalla_mientras_se_comparte(
+    hub: Hub, pairing: dict, vision_llm: list[dict], fake_screen: None
+) -> None:
+    async def scenario() -> None:
+        hub.lan_host = True
+        async with running_host(hub, pairing), local_window(hub) as host_ws, \
+                viewer_window(pairing) as viewer_ws:
+            await recv_lan(viewer_ws, connected=True)
+            await asyncio.to_thread(hub.set_screen_share, True)
+            await recv_screen(viewer_ws, True)
+            await viewer_ws.send(screen_ask("p3"))
+            for ws in (viewer_ws, host_ws):
+                answer = await recv_text_type(ws, "answer")
+                assert answer["req"] == "p3" and answer["template"] == "pantalla"
+            await asyncio.to_thread(hub.set_screen_share, False)
+
+    run(scenario())
+    from src.ui import server
+
+    # Sin pregunta escrita, va la de siempre.
+    assert server.PREGUNTA_PANTALLA in vision_llm[0]["prompt"]
+
+
+def test_sin_modelo_local_que_vea_no_se_manda_la_pantalla(
+    hub: Hub, vision_llm: list[dict], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from src.llm import providers
+
+    monkeypatch.setattr(providers, "ve_imagenes", lambda spec: False)
+
+    async def scenario() -> None:
+        hub.bind(asyncio.get_running_loop())
+        async with local_window(hub) as ws:
+            await ws.send(screen_ask("p4"))
+            error = await recv_type(ws, "error")
+            assert error["code"] == "sin_modelo" and "modelo local" in error["message"]
+
+    run(scenario())
+    assert vision_llm == []
