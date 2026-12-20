@@ -8,6 +8,21 @@
 
   /* Superficies */
   --background: #f5f4ef;
+
+  /* Bloques de código en las respuestas. */
+  --font-code: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+  --code-surface: #fbfaf7;
+  --code-border: #e7e5de;
+  --code-text: #2b2b29;
+  --code-muted: #8a8880;
+  --code-keyword: #a626a4;
+  --code-string: #3f7f2f;
+  --code-comment: #8f8d85;
+  --code-number: #b0561b;
+  --code-function: #2a62c9;
+  --code-type: #a1660b;
+  --code-decorator: #8a5cb8;
+  --code-operator: #4f6f8f;
   --foreground: #242422;
   --canvas: #fbfaf7;
   --card: #ffffff;
@@ -92,6 +107,19 @@
   color-scheme: dark;
 
   --background: #292929;
+
+  --code-surface: #1f1f1f;
+  --code-border: #3a3a3a;
+  --code-text: #e6e6e1;
+  --code-muted: #9a9993;
+  --code-keyword: #d19bf2;
+  --code-string: #a5d68a;
+  --code-comment: #7d7c76;
+  --code-number: #f0a868;
+  --code-function: #7fb5ff;
+  --code-type: #e8c372;
+  --code-decorator: #c9a6f0;
+  --code-operator: #8fb7d6;
   --foreground: #f4f4f1;
   --canvas: #292929;
   --card: #303030;

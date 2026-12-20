@@ -1,6 +1,7 @@
 import { h } from "../lib/dom.js";
 import { renderMarkdown } from "../lib/markdown.js";
 import { Tag } from "./ui/tag.js";
+import { toast, toastOk } from "./ui/toast.js";
 
 /** Tarjeta de una respuesta del LLM.
  *
@@ -16,9 +17,18 @@ export function AnswerCard(data, { templateName, templateTag }) {
 
   node.setMeta = (values) =>
     meta.replaceChildren(...metaParts(values, templateName, templateTag(values.template)));
-  node.setBody = (text) => renderMarkdown(body, text);
+  // El texto tal como lo escribió el modelo. Copiar y ampliar usan éste y no lo pintado:
+  // lo pintado ya perdió los ``` y la sangría del código.
+  let raw = "";
+  const copied = (ok) => (ok ? toastOk("Código copiado.") : toast("El portapapeles no dejó copiar."));
+  const paint = () => renderMarkdown(body, raw, { onCopy: copied });
+
+  node.setBody = (text) => {
+    raw = text || "";
+    paint();
+  };
   node.setActions = (buttons) => actions.replaceChildren(...buttons);
-  node.text = () => body.textContent;
+  node.text = () => raw;
 
   node.setData = (values) => {
     node.dataset.turnos = values.turnos || JSON.stringify(values.keys || []);
@@ -47,15 +57,27 @@ export function AnswerCard(data, { templateName, templateTag }) {
   /** Mientras el modelo escribe, el texto se pinta crudo y sin acciones. */
   node.setPending = (pending, label = "pensando…") => {
     node.toggleAttribute("data-pending", pending);
-    if (pending) body.textContent = label;
+    if (pending) {
+      raw = "";
+      body.textContent = label;
+    }
   };
 
+  // Mientras escribe se pinta con formato, así el código ya se lee como código. Se
+  // repinta a lo sumo una vez por cuadro: los trozos llegan de a pocas letras.
+  let frame = 0;
   node.appendChunk = (text) => {
     if (node.dataset.streaming !== "1") {
-      body.textContent = "";
+      raw = "";
       node.dataset.streaming = "1";
     }
-    body.textContent += text;
+    raw += text;
+    if (!frame) {
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        paint();
+      });
+    }
   };
 
   node.setData(data);

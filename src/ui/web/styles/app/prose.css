@@ -12,12 +12,79 @@
 .prose h4:first-child { margin-top: 0; }
 .prose p { margin: 0 0 6px; }
 .prose p:last-child { margin-bottom: 0; }
-.prose ul { margin: 0 0 6px; padding-left: 17px; }
+.prose ul,
+.prose ol { margin: 0 0 6px; padding-left: 19px; }
 .prose li { margin-bottom: 2px; }
+
+.prose hr { margin: 10px 0; border: 0; border-top: 1px solid var(--border); }
 
 .prose code {
   padding: 0 3px;
   border-radius: 3px;
   background: var(--background);
+  font-family: var(--font-code);
   font-size: 12px;
 }
+
+/* Bloques de código: la sangría es parte del código, así que va tal cual y con su
+   propio scroll horizontal en vez de partir los renglones. */
+.prose .code-block {
+  margin: 6px 0 10px;
+  overflow: hidden;
+  border: 1px solid var(--code-border);
+  border-radius: 7px;
+  background: var(--code-surface);
+}
+
+.prose .code-block-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 3px 6px 3px 10px;
+  border-bottom: 1px solid var(--code-border);
+  color: var(--code-muted);
+  font-family: var(--font-code);
+  font-size: 10.5px;
+  letter-spacing: .03em;
+}
+
+.prose .code-block-copy {
+  padding: 2px 7px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.prose .code-block-copy:hover { background: var(--code-border); color: var(--code-text); }
+
+.prose .code-block-body {
+  margin: 0;
+  padding: 9px 12px 10px;
+  overflow-x: auto;
+  color: var(--code-text);
+  font-family: var(--font-code);
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre;
+  tab-size: 4;
+}
+
+.prose .code-block-body code {
+  padding: 0;
+  background: none;
+  font: inherit;
+}
+
+.prose .math { font-style: italic; white-space: nowrap; }
+
+.tok-keyword { color: var(--code-keyword); }
+.tok-string { color: var(--code-string); }
+.tok-comment { color: var(--code-comment); font-style: italic; }
+.tok-number { color: var(--code-number); }
+.tok-function { color: var(--code-function); }
+.tok-type { color: var(--code-type); }
+.tok-decorator { color: var(--code-decorator); }
+.tok-operator { color: var(--code-operator); }

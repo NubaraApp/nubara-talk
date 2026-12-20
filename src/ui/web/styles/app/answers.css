@@ -120,8 +120,8 @@
 
 .answer-actions .btn { background: transparent; }
 
-/* Mientras se escribe, el texto llega crudo: se respeta el salto de línea del modelo. */
-.answer[data-pending] .prose {
-  white-space: pre-wrap;
+/* "en cola…", "pensando…": el aviso va apagado. Lo que el modelo ya escribió se pinta
+   con formato mientras llega, y se lee con el color de siempre. */
+.answer[data-pending]:not([data-streaming="1"]) .prose {
   color: var(--muted-foreground);
 }
