@@ -1233,3 +1233,25 @@ está en la pantalla). La ventana amplía una respuesta de pantalla aunque no te
 guardados, y le vuelve a mandar la pregunta original. Las ampliaciones de pantalla sólo
 se ofrecen sobre respuestas de pantalla, y las de frases sobre las de frases.
 
+
+## ADR-057 — La app de macOS se firma con un requisito estable
+
+**Problema:** Tauri firma la app ad-hoc. Una firma ad-hoc tiene como requisito designado
+el hash exacto del binario (`designated => cdhash H"…"`), y macOS guarda los permisos de
+grabación de pantalla y de audio contra ese requisito. Cada compilación cambia el hash:
+para macOS es otra app, el interruptor de Configuración sigue prendido pero ya no aplica,
+y compartir la pantalla (ADR-052) vuelve a pedir permiso.
+
+**Decisión:** `scripts/build-mac.sh` compila (con el linker de Xcode: el de las Command
+Line Tools de macOS 27 rompe los proc-macro) y vuelve a firmar ad-hoc con
+`--identifier com.nubara-talk.app` y el requisito `designated => identifier
+"com.nubara-talk.app"`. El permiso se da una vez y sobrevive a las compilaciones.
+`--install` además la copia a `/Applications`.
+
+**Costo:** el requisito sólo pide el identificador, así que cualquier programa firmado
+con ese identificador heredaría los permisos. Es aceptable en el equipo donde se
+desarrolla. Para repartir la app hace falta una identidad de Apple (Developer ID) y
+notarizarla; con eso el requisito pasa a ser el del certificado.
+
+**Al cambiar de firma** el permiso viejo no aplica: `tccutil reset ScreenCapture
+com.nubara-talk.app`, abrir la app, compartir y concederlo de nuevo. Una sola vez.
