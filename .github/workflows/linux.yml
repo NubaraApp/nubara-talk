@@ -53,8 +53,9 @@ jobs:
       - name: Instalar el .deb
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb pulseaudio ./dist/deb/*.deb
-          echo "PKG=$(dpkg-deb -f dist/deb/*.deb Package)" >> "$GITHUB_ENV"
+          deb=$(find "$PWD/dist" -name '*.deb' | head -1)
+          sudo apt-get install -y xvfb pulseaudio "$deb"
+          echo "PKG=$(dpkg-deb -f "$deb" Package)" >> "$GITHUB_ENV"
       - name: Prueba de humo sin el checkout de desarrollo
         run: |
           python=$(dpkg -L "$PKG" | grep '/sidecar/python/bin/python3$')
