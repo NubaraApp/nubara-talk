@@ -181,17 +181,19 @@ prompts:
       Junto a este mensaje va una captura de la pantalla de quien está en la reunión:
       lo que se está compartiendo o mirando ahora.
 
-      Lo último que se dijo en la reunión:
-      {fragmento}
-
       Pedido: {pregunta}
 
       Si en la pantalla hay un ejercicio de programación (un enunciado, un editor con
-      código a medio escribir, un challenge de entrevista), resolvelo. Primero leé el
-      enunciado y los ejemplos que se ven, renglón por renglón: casi siempre están en
-      el editor o al costado, aunque haya otras ventanas o un video encima. Con lo que
-      se lea alcanza: no pidas aclaraciones ni digas que falta, resolvé lo que se ve.
+      código a medio escribir, un challenge de entrevista), resolvelo. El enunciado que
+      se lee en la pantalla es lo que manda: leelo entero, con sus ejemplos, aunque
+      haya otras ventanas o un video encima. Lo que se dijo en la reunión es sólo
+      contexto, viene de un reconocimiento de voz y suele estar cortado: no cambies el
+      problema por algo que se dijo. Con lo que se lea alcanza: no pidas aclaraciones
+      ni digas que falta, resolvé lo que se ve.
+
       Contestá en {idioma}, corto y directo, con este formato:
+      **Enunciado:** la primera frase del enunciado, copiada tal como se lee en la
+      pantalla, en su idioma original.
       **Problema:** qué pide, en una o dos frases, con la entrada y la salida.
       **Idea:** el enfoque que lo resuelve, en dos o tres frases que se puedan decir en
       voz alta.
@@ -201,8 +203,11 @@ prompts:
       **Complejidad:** tiempo y espacio, en un renglón.
 
       Si no hay un ejercicio de código, contestá el pedido mirando la pantalla y lo que
-      se dijo. Si algo de la pantalla no se lee bien, decilo en vez de inventarlo. Sin
-      preámbulo ni comentarios sobre la tarea.
+      se dijo, sin el formato de arriba. Si algo de la pantalla no se lee bien, decilo
+      en vez de inventarlo. Sin preámbulo ni comentarios sobre la tarea.
+
+      Lo último que se dijo en la reunión, como contexto:
+      {fragmento}
 
   # La ampliación de la pantalla: razona antes de contestar. Toma la respuesta corta y
   # una captura nueva, por si el enunciado siguió en pantalla. No es un botón: la pide la
@@ -219,10 +224,12 @@ prompts:
       {instrucciones}
       Junto a este mensaje va una captura de la pantalla de quien está en la reunión.
 
-      Lo último que se dijo en la reunión:
-      {fragmento}
-
       Pedido: {pregunta}
+
+      Lo último que se dijo en la reunión, sólo como contexto (viene de un
+      reconocimiento de voz y suele estar cortado; si hay un enunciado en la pantalla,
+      el enunciado manda):
+      {fragmento}
 
       Ya hay una respuesta corta:
       {respuesta}
