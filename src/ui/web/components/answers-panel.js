@@ -287,6 +287,7 @@ export function createAnswersPanel({ container, counter, filters, emptyHint, onA
         if (group?.isEmpty()) group.remove();
       }
       if (cards.length) refreshCounter();
+      return cards.length;
     },
   };
 }

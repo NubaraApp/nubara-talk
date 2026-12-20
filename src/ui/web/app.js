@@ -220,7 +220,7 @@ function askScreen() {
   const pregunta = composer.takeText();
   const req = nextReq();
   answers.queue({ req, template: template.id, pregunta, fragmento: "Pantalla y lo último que se dijo", keys: [] });
-  socket.send({
+  const sent = socket.send({
     type: "ask",
     req,
     template: template.id,
@@ -232,6 +232,7 @@ function askScreen() {
     keys: [],
     pregunta,
   });
+  if (!sent) unsent(req);
 }
 
 /** Cada pedido al LLM lleva un `req` propio, y el sidecar lo devuelve en todo lo que
@@ -271,7 +272,7 @@ function askKeys(template, keys, extra = {}) {
     transcript.clearSelection();
     window.getSelection()?.removeAllRanges();
   }
-  socket.send({
+  const sent = socket.send({
     type: "ask",
     req,
     template,
@@ -286,6 +287,15 @@ function askKeys(template, keys, extra = {}) {
     keys,
     ...extra,
   });
+  if (!sent) unsent(req);
+}
+
+/** Un pedido que no llegó a salir: sin conexión con el sidecar no hay respuesta que
+ *  esperar, así que la tarjeta se va enseguida. */
+function unsent(req) {
+  answers.dropPending(req);
+  ownReqs.delete(req);
+  toast("Sin conexión: no se pudo mandar el pedido. Probá de nuevo en un momento.");
 }
 
 /** La ampliación de una respuesta, si su plantilla tiene una. */
@@ -301,6 +311,10 @@ socket
     document.body.dataset.lan = "viewer";
     screen.setViewer(true);
     if (!msg.connected) {
+      // Se cortó el enlace con el anfitrión: lo que estaba en su fila se canceló allá y
+      // no va a volver. Sin esto la tarjeta quedaba "en cola…" para siempre.
+      if (answers.dropPending()) toast("Se cortó el enlace con el anfitrión: volvé a pedir lo que estaba en cola.");
+      ownReqs.clear();
       setDotState(el("status-dot"), null);
       el("status-text").textContent = msg.message || "Conectando al anfitrión LAN…";
     }

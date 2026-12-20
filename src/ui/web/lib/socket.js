@@ -33,8 +33,12 @@ export function createSocket({ port, url, onOpen, onClose, retryMs = 1500 }) {
       binaryHandler = handler;
       return this;
     },
+    /** Manda si hay conexión. Devuelve si salió: un pedido que no salió no tiene que
+     *  dejar una tarjeta esperando una respuesta que nunca va a llegar. */
     send(message) {
-      if (socket && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
+      if (!socket || socket.readyState !== WebSocket.OPEN) return false;
+      socket.send(JSON.stringify(message));
+      return true;
     },
   };
 }
