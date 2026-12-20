@@ -81,3 +81,29 @@ def test_fallo_de_captura_se_avisa_y_corta() -> None:
 def test_permiso_fuera_de_macos_no_aplica(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(capture.sys, "platform", "linux")
     assert capture.screen_permission() is None
+
+
+@pytest.mark.parametrize(
+    ("env", "blocked"),
+    [
+        ({"XDG_SESSION_TYPE": "wayland", "WAYLAND_DISPLAY": "wayland-0"}, True),
+        ({"WAYLAND_DISPLAY": "wayland-0"}, True),
+        ({"XDG_SESSION_TYPE": "x11", "DISPLAY": ":0"}, False),
+        # Sesión X11 que heredó WAYLAND_DISPLAY: manda XDG_SESSION_TYPE.
+        ({"XDG_SESSION_TYPE": "x11", "WAYLAND_DISPLAY": "wayland-0"}, False),
+        ({"DISPLAY": ":99"}, False),
+    ],
+)
+def test_wayland_bloquea_la_captura_en_linux(
+    monkeypatch: pytest.MonkeyPatch, env: dict[str, str], blocked: bool
+) -> None:
+    monkeypatch.setattr(capture.sys, "platform", "linux")
+    assert (capture.screen_blocker(env) == capture.WAYLAND) is blocked
+
+
+def test_sin_permiso_de_macos_bloquea(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(capture.sys, "platform", "darwin")
+    monkeypatch.setattr(capture, "screen_permission", lambda: False)
+    assert capture.screen_blocker() == capture.MAC_DENIED
+    monkeypatch.setattr(capture, "screen_permission", lambda: True)
+    assert capture.screen_blocker() is None

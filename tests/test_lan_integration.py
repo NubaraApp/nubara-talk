@@ -19,6 +19,7 @@ from websockets.asyncio.client import connect
 from websockets.asyncio.server import serve
 from websockets.exceptions import ConnectionClosed
 
+from src.screen.capture import MAC_DENIED
 from src.store.db import create_session, upsert_segment
 from src.ui import lan
 from src.ui.server import Hub, handle, main_async
@@ -346,7 +347,7 @@ def fake_screen(monkeypatch: pytest.MonkeyPatch):
 
     real = server.ScreenShare
     monkeypatch.setattr(server, "ScreenShare", lambda on_frame, on_error: real(on_frame, on_error, fps=20, grab=grab))
-    monkeypatch.setattr(server, "screen_permission", lambda: True)
+    monkeypatch.setattr(server, "screen_blocker", lambda: None)
 
 
 async def recv_frame(ws, timeout: float = TIMEOUT) -> bytes:
@@ -438,7 +439,7 @@ def test_compartir_pantalla_exige_enlace_activo(hub: Hub) -> None:
 def test_compartir_pantalla_sin_permiso_de_macos(hub: Hub, monkeypatch: pytest.MonkeyPatch) -> None:
     from src.ui import server
 
-    monkeypatch.setattr(server, "screen_permission", lambda: False)
+    monkeypatch.setattr(server, "screen_blocker", lambda: MAC_DENIED)
     hub.lan_host = True
     with pytest.raises(RuntimeError, match="Grabación de pantalla"):
         hub.set_screen_share(True)

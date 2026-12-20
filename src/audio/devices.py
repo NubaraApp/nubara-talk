@@ -35,6 +35,9 @@ _VIRTUAL_HINTS = (
     "agregado",
     "nubara",
     "granola",
+    # Linux: los monitores de PulseAudio/PipeWire son el audio del sistema, no un micrófono.
+    "monitor of",
+    "monitor de",
 )
 
 

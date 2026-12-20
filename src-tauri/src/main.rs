@@ -17,6 +17,22 @@ use tauri::{
 
 struct Sidecar(Mutex<Option<Child>>);
 
+/// En macOS, la app sólo aparece en el Dock (y en Cmd+Tab) mientras la ventana está
+/// abierta. Cerrada, sigue corriendo en segundo plano con el ícono de la barra de menús
+/// como única entrada.
+#[cfg(target_os = "macos")]
+fn set_dock_visible<R: tauri::Runtime>(app: &tauri::AppHandle<R>, visible: bool) {
+    let policy = if visible {
+        tauri::ActivationPolicy::Regular
+    } else {
+        tauri::ActivationPolicy::Accessory
+    };
+    let _ = app.set_activation_policy(policy);
+}
+
+#[cfg(not(target_os = "macos"))]
+fn set_dock_visible<R: tauri::Runtime>(_app: &tauri::AppHandle<R>, _visible: bool) {}
+
 /// Raíz del repo. En desarrollo se corre desde `src-tauri/`; empaquetado, el sidecar
 /// se resuelve contra el directorio de recursos del bundle.
 fn project_root() -> PathBuf {
@@ -45,25 +61,22 @@ fn project_root() -> PathBuf {
     cwd
 }
 
-/// Sidecar empaquetado dentro del bundle. Windows trae Python y todo el motor; Linux sólo
-/// trae el visor LAN, que corre con el `python3` del sistema (ADR-051).
-enum Bundled {
-    Full(PathBuf),
-    Viewer(PathBuf),
-}
-
-fn bundled_sidecar(resources: &Path) -> Option<Bundled> {
+/// El sidecar empaquetado con la app: Python propio y el motor entero (Windows y Linux).
+fn bundled_sidecar(resources: &Path) -> Option<PathBuf> {
     let sidecar = resources.join("sidecar");
-    if cfg!(windows) && sidecar.join("python/python.exe").is_file() {
-        return Some(Bundled::Full(sidecar));
-    }
-    if cfg!(target_os = "linux") && sidecar.join("src/ui/viewer.py").is_file() {
-        return Some(Bundled::Viewer(sidecar));
-    }
-    None
+    let python = bundled_python(&sidecar);
+    (cfg!(any(windows, target_os = "linux")) && python.is_file()).then_some(sidecar)
 }
 
-fn spawn_sidecar(root: &Path, bundled: Option<&Bundled>) -> std::io::Result<Child> {
+fn bundled_python(sidecar: &Path) -> PathBuf {
+    sidecar.join(if cfg!(windows) {
+        "python/python.exe"
+    } else {
+        "python/bin/python3"
+    })
+}
+
+fn spawn_sidecar(root: &Path, bundled: Option<&Path>) -> std::io::Result<Child> {
     // El venv del proyecto, no el Python del sistema: los modelos y las dependencias
     // están ahí.
     let python = root.join(if cfg!(windows) {
@@ -72,30 +85,21 @@ fn spawn_sidecar(root: &Path, bundled: Option<&Bundled>) -> std::io::Result<Chil
         ".venv/bin/python"
     });
     let program = match bundled {
-        Some(Bundled::Full(resources)) => resources.join("python/python.exe"),
-        Some(Bundled::Viewer(_)) => PathBuf::from("python3"),
+        Some(sidecar) => bundled_python(sidecar),
         None if python.exists() => python,
         None => PathBuf::from(if cfg!(windows) { "python.exe" } else { "python3" }),
-    };
-    let module = match bundled {
-        Some(Bundled::Viewer(_)) => "src.ui.viewer",
-        _ => "src.ui.server",
-    };
-    let python_path = match bundled {
-        Some(Bundled::Viewer(resources)) => resources.as_path(),
-        _ => root,
     };
 
     let mut command = Command::new(program);
     command
-        .args(["-X", "utf8", "-u", "-m", module, "--supervised"])
+        .args(["-X", "utf8", "-u", "-m", "src.ui.server", "--supervised"])
         .current_dir(root)
-        .env("PYTHONPATH", python_path)
+        // En Windows el ._pth del Python empaquetado ignora PYTHONPATH y ya apunta al
+        // sidecar; en Linux es lo que hace importable `src`.
+        .env("PYTHONPATH", bundled.unwrap_or(root))
         .stdin(Stdio::piped());
-    if let Some(Bundled::Full(resources)) = bundled {
-        command.arg("--config").arg(resources.join("config/prompts.yaml"));
-    }
-    if bundled.is_some() {
+    if let Some(sidecar) = bundled {
+        command.arg("--config").arg(sidecar.join("config/prompts.yaml"));
         let log = std::fs::File::create(root.join("sidecar.log"))?;
         command.stderr(Stdio::from(log));
     }
@@ -122,6 +126,7 @@ fn main() {
                 .tooltip("Nubara Talk")
                 .on_menu_event(|app, event| match event.id().as_ref() {
                     "show" => {
+                        set_dock_visible(app, true);
                         if let Some(window) = app.get_webview_window("main") {
                             let _ = window.show();
                             let _ = window.unminimize();
@@ -148,7 +153,7 @@ fn main() {
             } else {
                 root.clone()
             };
-            match spawn_sidecar(&working_dir, bundled.as_ref()) {
+            match spawn_sidecar(&working_dir, bundled.as_deref()) {
                 Ok(child) => {
                     let state = app.state::<Sidecar>();
                     *state.0.lock().unwrap() = Some(child);
@@ -163,6 +168,7 @@ fn main() {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 if window.hide().is_ok() {
                     api.prevent_close();
+                    set_dock_visible(window.app_handle(), false);
                 }
             }
         })

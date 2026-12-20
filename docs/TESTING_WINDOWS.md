@@ -125,7 +125,7 @@ Windows. Variantes útiles:
 ### 1.4 Resultado esperado
 
 ```
-79 passed, 2 skipped
+109 passed, 2 skipped
 ```
 
 Los 2 `SKIPPED` son los de permisos POSIX (`test_permisos_solo_del_usuario` y

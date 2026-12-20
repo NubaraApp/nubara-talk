@@ -42,11 +42,12 @@ Todas las rutas de esta guía son relativas a la carpeta de datos de la app:
 | Desarrollo (`npm run dev`) o build de macOS | la raíz del proyecto (`~/Documents/nubara-talk`) |
 | macOS con `NUBARA_ROOT` definido | el valor de `NUBARA_ROOT` |
 | Instalador de Windows | `%LOCALAPPDATA%\com.nubara-talk.app` |
-| Linux (desde el código, `npm run dev`) | la raíz del proyecto |
+| `.deb` o AppImage de Linux | `~/.local/share/com.nubara-talk.app` |
+| Linux desde el código (`npm run dev`) | la raíz del proyecto |
 
-**Linux** sirve como **visor**: la captura del audio del sistema todavía no existe ahí,
-así que no puede ser anfitrión de una reunión. Como visor no captura nada y funciona igual
-que en macOS o Windows.
+**Linux** puede ser anfitrión o visor, igual que macOS y Windows (ADR-053). Como
+anfitrión, compartir la pantalla necesita una sesión X11: en Wayland el botón avisa que no
+puede.
 
 ## 3. Averiguar la IPv4 del anfitrión
 
@@ -241,6 +242,10 @@ cuando cambia. Sirve para seguir slides, documentos o código; no es video.
 audio del sistema). Si lo negaste, actívalo en Configuración del Sistema > Privacidad y
 seguridad > Grabación de pantalla y audio y reinicia la app. Sin permiso, la app avisa en
 vez de mandar una pantalla vacía.
+
+**Linux:** funciona en sesiones X11. En Wayland (lo normal en Ubuntu y Fedora) la app
+avisa que no puede: cerrá sesión y entrá con "Ubuntu en Xorg" o el equivalente X11 de tu
+escritorio. Ver ADR-053.
 
 Se comparte sólo el monitor principal. El visor no puede prender la captura: sólo el
 anfitrión. Al cerrar la app del anfitrión se deja de compartir.

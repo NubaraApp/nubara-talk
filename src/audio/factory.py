@@ -5,7 +5,8 @@ fuera de ``src/audio/`` nadie nombra una clase concreta.
 
 La app pide siempre ``"tap"`` para la pista ``sys``: es lo único que captura el audio del
 sistema sin crear dispositivos ni cambiar la salida por defecto (ADR-042). BlackHole sigue
-alcanzable para los spikes de terminal, que no pueden usar el tap.
+alcanzable para los spikes de terminal, que no pueden usar el tap. En Windows el "tap" es
+el loopback WASAPI y en Linux el monitor de PulseAudio/PipeWire (ADR-053).
 """
 
 from __future__ import annotations
@@ -25,11 +26,9 @@ def make_source(track: Track, device: str | int) -> AudioSource:
 
             return WasapiLoopbackSource(track)
         if sys.platform.startswith("linux"):
-            # En Linux el equipo sirve como visor del enlace LAN, que no captura nada.
-            raise RuntimeError(
-                "La captura del audio del sistema todavía no está disponible en Linux. "
-                "Usa este equipo como visor LAN de un anfitrión macOS o Windows."
-            )
+            from src.audio.pulse import PulseMonitorSource
+
+            return PulseMonitorSource(track)
 
         from src.audio.swift_tap import SwiftTapSource
 

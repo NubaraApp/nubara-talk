@@ -32,7 +32,7 @@ from src.llm import bridge, keys, models, providers
 from src.llm.paths import ensure_path
 from src.llm.prompts import Config as PromptConfig
 from src.llm.prompts import load as load_prompts
-from src.screen.capture import ScreenShare, screen_permission
+from src.screen.capture import ScreenShare, screen_blocker
 from src.store.db import (
     DEFAULT_DB_PATH,
     answers_for_session,
@@ -393,12 +393,9 @@ class Hub:
                 raise RuntimeError(
                     "Compartir la pantalla necesita el enlace LAN activo en este equipo (pair.json)."
                 )
-            if screen_permission() is False:
-                raise RuntimeError(
-                    "macOS no dio permiso para grabar la pantalla. Actívalo en Configuración "
-                    "del Sistema > Privacidad y seguridad > Grabación de pantalla y audio, "
-                    "y reinicia la app."
-                )
+            problem = screen_blocker()
+            if problem:
+                raise RuntimeError(problem)
             self._screen = ScreenShare(self._frame_from_thread, self._screen_failed)
             self._screen.start()
         elif not on and self._screen is not None:

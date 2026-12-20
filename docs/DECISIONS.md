@@ -1054,6 +1054,8 @@ tests corren en Linux, Windows y macOS en CI (`.github/workflows/tests.yml`).
 
 ## ADR-051 — Build de Linux sólo visor, con el Python del sistema
 
+> **Reemplazado por ADR-053:** Linux ya tiene la app completa.
+
 **Decisión:** Linux se distribuye como `.deb` y AppImage que sólo hacen de visor LAN. El
 bundle trae `src/ui/lan.py`, `src/ui/viewer.py` y la rueda pura de `websockets`; nada de
 torch, modelos ni captura. La app arranca `python3 -m src.ui.viewer` con el Python del
@@ -1105,3 +1107,38 @@ sistema no falla, devuelve el fondo sin ventanas, y eso no se puede distinguir d
 Linux no hay anfitrión todavía (ADR-051), así que tampoco se comparte desde ahí. Agrega
 `mss` y `Pillow` a las dependencias.
 
+---
+
+## ADR-053 — Linux como plataforma completa: monitor de PulseAudio y Python propio
+
+**Decisión:** Linux deja de ser sólo visor. El `.deb` y el AppImage traen la app entera,
+como el instalador de Windows, y Linux puede ser anfitrión.
+
+**Audio del sistema:** `src/audio/pulse.py` lanza `parec` sobre `@DEFAULT_MONITOR@`, el
+monitor de la salida por defecto, y le pide float32 mono a 16 kHz. PulseAudio y PipeWire
+(por `pipewire-pulse`) lo resuelven igual. Es el mismo modelo que el tap de macOS y el
+loopback de Windows: no crea dispositivos ni cambia la salida. `parec` es un proceso
+aparte, como el helper Swift, así que no suma dependencias de Python ni bindings de
+libpulse. Si `parec` muere al abrir (no hay servidor de sonido), el error se dice al
+arrancar y no como pista vacía. El micrófono sigue por PortAudio; los "Monitor of ..." se
+tratan como entradas virtuales y se saltean.
+
+**Python propio:** python-build-standalone 3.12 (instalado con `uv python install`),
+porque es reubicable y corre desde `/usr/lib/...` o desde el AppImage montado sin rutas
+fijas. Se le instalan torch CPU y `requirements.txt`, igual que en Windows. La app lo
+detecta por `sidecar/python/bin/python3` y lo arranca con `PYTHONPATH` en el sidecar.
+
+**Pantalla:** `mss` habla X11. En Wayland no hay captura directa, sólo el portal de
+escritorio (diálogo y stream de PipeWire), así que `screen_blocker()` lo detecta por
+`XDG_SESSION_TYPE`/`WAYLAND_DISPLAY` y la app explica que hace falta una sesión X11.
+
+**Por qué no seguir con el build sólo visor:** la app completa también es visor cuando
+encuentra `viewer.json`, y mantener dos builds de Linux duplica CI y docs. El costo es el
+tamaño: ~1 GB instalado en vez de unos pocos MB.
+
+**Costo aceptado:**
+- Cambiar de salida en medio de una reunión no se sigue: `@DEFAULT_MONITOR@` se resuelve
+  al conectar.
+- Pantalla compartida sólo en X11 hasta implementar el portal ScreenCast.
+- El AppImage necesita `parec` y `libportaudio2` del sistema; el `.deb` los declara.
+- Sólo x86-64.

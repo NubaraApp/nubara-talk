@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import io
 import logging
+import os
 import sys
 import threading
 import time
@@ -46,6 +47,35 @@ def screen_permission() -> bool | None:
         return bool(graphics.CGRequestScreenCaptureAccess())
     except (OSError, AttributeError):
         return None
+
+
+MAC_DENIED = (
+    "macOS no dio permiso para grabar la pantalla. Actívalo en Configuración "
+    "del Sistema > Privacidad y seguridad > Grabación de pantalla y audio, "
+    "y reinicia la app."
+)
+WAYLAND = (
+    "Compartir la pantalla todavía no funciona en una sesión Wayland de Linux. Cierra "
+    "sesión y entra con \"Ubuntu en Xorg\" (o el equivalente X11 de tu escritorio)."
+)
+
+
+def screen_blocker(env: dict[str, str] | None = None) -> str | None:
+    """Por qué no se puede capturar la pantalla en este equipo, o None si se puede.
+
+    En Wayland no hay captura directa: sólo el portal de escritorio, con diálogo y
+    PipeWire. `mss` habla con X11, y bajo XWayland ve negro o falla (ADR-053).
+    """
+    if sys.platform.startswith("linux"):
+        env = os.environ if env is None else env
+        if env.get("XDG_SESSION_TYPE") == "wayland" or (
+            env.get("WAYLAND_DISPLAY") and env.get("XDG_SESSION_TYPE") != "x11"
+        ):
+            return WAYLAND
+        return None
+    if screen_permission() is False:
+        return MAC_DENIED
+    return None
 
 
 def encode(shot_size: tuple[int, int], bgra: bytes, max_side: int = MAX_SIDE,

@@ -1,4 +1,4 @@
-name: Linux viewer
+name: Linux app
 
 on:
   push:
@@ -12,28 +12,29 @@ jobs:
   build:
     # 22.04: el glibc más viejo con webkit2gtk-4.1, para que el AppImage corra en más distros.
     runs-on: ubuntu-22.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: npm
+      # setup-uv ya no publica tags de versión mayor: va la versión exacta.
+      - uses: astral-sh/setup-uv@v10.4.2
       - name: Dependencias de Tauri
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
-            librsvg2-dev libxdo-dev libssl-dev build-essential file patchelf python3-pip
+            librsvg2-dev libxdo-dev libssl-dev build-essential file patchelf
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-      # python3 del sistema (3.10 en 22.04): el mínimo que el .deb declara.
       - name: Build .deb y AppImage
-        run: PYTHON=/usr/bin/python3 ./scripts/build-linux-viewer.sh
+        run: ./scripts/build-linux.sh
       - uses: actions/upload-artifact@v7
         with:
-          name: Nubara-Talk-Linux-viewer-x64
+          name: Nubara-Talk-Linux-x64
           path: |
             src-tauri/target/release/bundle/deb/*.deb
             src-tauri/target/release/bundle/appimage/*.AppImage
@@ -43,22 +44,41 @@ jobs:
   smoke:
     needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
-          name: Nubara-Talk-Linux-viewer-x64
+          name: Nubara-Talk-Linux-x64
           path: dist
       - name: Instalar el .deb
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb ./dist/deb/*.deb
+          sudo apt-get install -y xvfb pulseaudio ./dist/deb/*.deb
           echo "PKG=$(dpkg-deb -f dist/deb/*.deb Package)" >> "$GITHUB_ENV"
-      - name: Prueba de humo
+      - name: Prueba de humo sin el checkout de desarrollo
         run: |
-          dpkg -L "$PKG"
-          sidecar=$(dirname "$(dirname "$(dirname "$(dpkg -L "$PKG" | grep '/sidecar/src/ui/viewer.py$')")")")
+          python=$(dpkg -L "$PKG" | grep '/sidecar/python/bin/python3$')
           app=$(dpkg -L "$PKG" | grep '^/usr/bin/' | head -1)
-          echo "sidecar: $sidecar  app: $app"
-          xvfb-run -a python3 scripts/linux-viewer-smoke.py "$sidecar" "$app"
+          export PYTHONPATH=$(dirname "$(dirname "$(dirname "$python")")")
+          data="$HOME/.local/share/com.nubara-talk.app"
+          echo "python: $python  sidecar: $PYTHONPATH  app: $app"
+          # La salida por defecto es un sink nulo: el tono que toca la prueba vuelve por su monitor.
+          pulseaudio -D --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=smoke
+          pactl set-default-sink smoke
+          mkdir -p "$data"
+          (cd "$data" && "$python" -X utf8 -m src.ui.lan 127.0.0.1)
+          export DISPLAY=:99
+          Xvfb :99 -screen 0 1600x900x24 &
+          sleep 2
+          # La app arranca sin PYTHONPATH: tiene que encontrar su sidecar sola.
+          (cd "$RUNNER_TEMP" && env -u PYTHONPATH "$app" > "$RUNNER_TEMP/app.log" 2>&1 &)
+          (cd "$RUNNER_TEMP" && "$python" -X utf8 "$GITHUB_WORKSPACE/scripts/linux-smoke.py" "$data/data/lan/pair.json")
+          pgrep -f "$app" > /dev/null || { echo "La app se cerró al arrancar"; exit 1; }
+          test -f "$data/data/nubara.sqlite" || { echo "La app no creó la base en $data"; exit 1; }
+      - name: Logs
+        if: failure()
+        run: |
+          cat "$RUNNER_TEMP/app.log" || true
+          cat "$HOME/.local/share/com.nubara-talk.app/sidecar.log" || true
