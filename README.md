@@ -259,7 +259,8 @@ selecciona **Nunca** en el ajuste de inactividad.
 
 Elige como anfitrión el equipo donde suena la reunión. Solo ese equipo captura,
 transcribe y guarda. El visor consulta las reuniones, transcripciones, traducciones
-y respuestas guardadas del anfitrión. Los parciales y finales llegan por WebSocket
+y respuestas guardadas del anfitrión, y puede pedirle respuestas y resúmenes: los
+contesta el modelo del anfitrión y se ven en las dos ventanas. Los parciales y finales llegan por WebSocket
 cifrado tan pronto como el anfitrión los genera. Si el enlace se cae, el visor
 reconecta y recupera la transcripción persistida. El tiempo de inferencia depende
 del equipo que captura. Las notas y demás áreas locales se guardan por equipo.

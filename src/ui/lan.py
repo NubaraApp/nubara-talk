@@ -1,4 +1,4 @@
-"""Enlace LAN opcional: WebSocket cifrado, certificado fijado y acceso de lectura."""
+"""Enlace LAN opcional: WebSocket cifrado, certificado fijado, lectura y pedidos al LLM."""
 
 from __future__ import annotations
 
@@ -22,7 +22,16 @@ from websockets.protocol import State
 
 LAN_DIR = Path("data/lan")
 READ_ONLY = ("sessions", "transcript", "answers", "search")
-SHARED_EVENTS = {"state", "segment", "translation", "language", "sessions", "answer_saved", "screen"}
+# Lo único que el visor puede pedirle al anfitrión además de leer: que su LLM conteste
+# o resuma. Corre en el anfitrión con sus modelos y la respuesta llega a todas las
+# ventanas. Grabar, compartir la pantalla, los modelos y las claves siguen siendo sólo
+# del anfitrión. Ver ADR-054.
+REMOTE_ACTIONS = ("ask", "resumen")
+VIEWER_REQUESTS = READ_ONLY + REMOTE_ACTIONS
+SHARED_EVENTS = {
+    "state", "segment", "translation", "language", "sessions", "answer_saved", "screen",
+    "prompts", "answer_start", "answer_chunk", "answer", "answer_failed",
+}
 LOCAL_ORIGINS = ["tauri://localhost", "http://tauri.localhost", "https://tauri.localhost", None]
 # Las IPs de Tailscale salen del espacio CGNAT, que Python no cuenta como privado. Sólo se
 # alcanzan desde la tailnet, así que valen igual que una IP de la LAN. Ver ADR-050.
@@ -119,7 +128,7 @@ async def mirror(local, pairing: dict) -> None:
                             message = json.loads(raw)
                         except (ValueError, UnicodeError):
                             continue
-                        if isinstance(message, dict) and message.get("type") in READ_ONLY:
+                        if isinstance(message, dict) and message.get("type") in VIEWER_REQUESTS:
                             await remote.send(raw)
 
                 async def forward_events():

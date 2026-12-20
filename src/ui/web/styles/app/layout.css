@@ -107,6 +107,8 @@ body[data-view="meeting"] .home { display: none; }
   .meeting-title { display: none; }
 }
 
-body[data-lan="viewer"] :is(#toggle, #summarize, #open-models, #composer, #instructions-card, #answers-empty) {
+/* El visor pide respuestas y resúmenes al anfitrión (ADR-054); grabar y los modelos son
+   del anfitrión, y las instrucciones las pone quien graba. */
+body[data-lan="viewer"] :is(#toggle, #open-models, #instructions-card) {
   display: none;
 }

@@ -168,12 +168,13 @@ def test_visor_lee_sesiones_y_transcripcion(hub: Hub, pairing: dict) -> None:
     run(scenario())
 
 
-def test_visor_no_recibe_catalogo_de_prompts(hub: Hub, pairing: dict) -> None:
+def test_visor_recibe_catalogo_de_prompts(hub: Hub, pairing: dict) -> None:
     async def scenario() -> None:
         async with running_host(hub, pairing), viewer_window(pairing) as ws:
             await recv_lan(ws, connected=True)
             first = await recv(ws)
-            assert first["type"] == "state"
+            assert first["type"] == "prompts" and first["templates"]
+            assert (await recv(ws))["type"] == "state"
 
     run(scenario())
 
@@ -183,7 +184,7 @@ def test_puente_descarta_escrituras_sin_cortar(hub: Hub, pairing: dict) -> None:
         async with running_host(hub, pairing), viewer_window(pairing) as ws:
             await recv_lan(ws, connected=True)
             await recv_type(ws, "state")
-            for kind in ("start", "stop", "ask", "resumen", "models"):
+            for kind in ("start", "stop", "models", "modelo_clave", "screen_share"):
                 await ws.send(json.dumps({"type": kind}))
             await ws.send("esto no es json")
             assert await silent(ws)
@@ -297,13 +298,15 @@ def test_primer_mensaje_binario_se_rechaza(hub: Hub, pairing: dict) -> None:
     run(scenario())
 
 
-@pytest.mark.parametrize("kind", ["start", "stop", "ask", "resumen", "models", "screen_share", None])
+@pytest.mark.parametrize(
+    "kind", ["start", "stop", "models", "modelo_clave", "modelos_guardar", "screen_share", None]
+)
 def test_anfitrion_corta_escrituras(hub: Hub, pairing: dict, kind: str | None) -> None:
     async def scenario() -> None:
         async with running_host(hub, pairing), direct(pairing, pairing["token"]) as ws:
             await recv_type(ws, "state")
             await ws.send(json.dumps({"type": kind}))
-            assert await closed_with(ws, 1008) == "El visor LAN es de solo lectura"
+            assert await closed_with(ws, 1008) == "El visor LAN sólo puede leer y pedir respuestas"
         assert hub._running is False
 
     run(scenario())
@@ -506,5 +509,130 @@ def test_sidecar_anfitrion_comparte(workdir: Path, app_port: int, pairing: dict)
             async with viewer_window(pairing) as ws:
                 await recv_lan(ws, connected=True)
                 await recv_type(ws, "state")
+
+    run(scenario())
+
+
+# ------------------------------------------------------ pedidos al LLM desde el visor
+
+
+@contextlib.asynccontextmanager
+async def local_window(hub: Hub):
+    """La ventana del propio anfitrión, conectada a su socket local."""
+    async with serve(lambda s: handle(hub, s), "127.0.0.1", 0) as server:
+        port = server.sockets[0].getsockname()[1]
+        async with connect(f"ws://127.0.0.1:{port}") as ws:
+            await recv_type(ws, "state")
+            yield ws
+
+
+@pytest.fixture
+def fake_llm(hub: Hub, monkeypatch: pytest.MonkeyPatch) -> list[dict]:
+    """El LLM queda fuera: contesta al toque y anota qué le pidieron."""
+    asked: list[dict] = []
+
+    def ask(payload: dict) -> dict:
+        asked.append(payload)
+        hub.emit("answer_start", session_id="s1", template=payload["template"], req=payload["req"])
+        hub.emit("answer_chunk", session_id="s1", text="Hola ")
+        return {"id": 1, "session_id": "s1", "template": payload["template"],
+                "text": "Hola desde el anfitrión", "req": payload["req"]}
+
+    monkeypatch.setattr(hub, "ask", ask)
+    return asked
+
+
+def test_visor_pide_respuesta_y_llega_a_las_dos_ventanas(
+    hub: Hub, pairing: dict, fake_llm: list[dict]
+) -> None:
+    async def scenario() -> None:
+        async with running_host(hub, pairing), local_window(hub) as host_ws, \
+                viewer_window(pairing) as viewer_ws:
+            await recv_lan(viewer_ws, connected=True)
+            await recv_type(viewer_ws, "state")
+            await viewer_ws.send(json.dumps({
+                "type": "ask", "req": "r1", "template": "responder", "session_id": "s1",
+                "keys": [{"track": "sys", "turn_index": 0}],
+            }))
+            for ws in (viewer_ws, host_ws):
+                start = await recv_type(ws, "answer_start")
+                assert start["req"] == "r1"
+                assert (await recv_type(ws, "answer_chunk"))["text"] == "Hola "
+                answer = await recv_type(ws, "answer")
+                assert answer["req"] == "r1" and answer["text"] == "Hola desde el anfitrión"
+                assert (await recv_type(ws, "answer_saved"))["session_id"] == "s1"
+            assert fake_llm[0]["template"] == "responder"
+            assert hub._running is False
+
+    run(scenario())
+
+
+def test_visor_sigue_leyendo_mientras_el_llm_escribe(
+    hub: Hub, pairing: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import threading
+
+    release = threading.Event()
+
+    def slow_ask(payload: dict) -> dict:
+        release.wait(5)
+        return {"id": 1, "session_id": "s1", "template": "responder", "text": "listo",
+                "req": payload["req"]}
+
+    monkeypatch.setattr(hub, "ask", slow_ask)
+
+    async def scenario() -> None:
+        async with running_host(hub, pairing), direct(pairing, pairing["token"]) as ws:
+            await recv_type(ws, "state")
+            await ws.send(json.dumps({"type": "ask", "req": "r1", "template": "responder"}))
+            await ws.send(json.dumps({"type": "sessions"}))
+            assert (await recv_type(ws, "sessions"))["rows"]
+            release.set()
+            assert (await recv_type(ws, "answer"))["text"] == "listo"
+
+    run(scenario())
+
+
+def test_fallo_del_llm_saca_la_tarjeta_en_todas_las_ventanas(
+    hub: Hub, pairing: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(payload: dict) -> dict:
+        hub.emit("answer_start", session_id="s1", template="responder", req=payload["req"])
+        raise RuntimeError("el modelo no responde")
+
+    monkeypatch.setattr(hub, "ask", broken)
+
+    async def scenario() -> None:
+        async with running_host(hub, pairing), local_window(hub) as host_ws, \
+                viewer_window(pairing) as viewer_ws:
+            await recv_lan(viewer_ws, connected=True)
+            await viewer_ws.send(json.dumps({"type": "ask", "req": "r9", "template": "responder"}))
+            error = await recv_type(viewer_ws, "error")
+            assert error["req"] == "r9" and "no responde" in error["message"]
+            assert (await recv_type(host_ws, "answer_failed"))["req"] == "r9"
+
+    run(scenario())
+
+
+def test_visor_no_llena_la_fila_del_anfitrion(
+    hub: Hub, pairing: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import threading
+
+    from src.ui import server
+
+    release = threading.Event()
+    monkeypatch.setattr(hub, "ask", lambda payload: release.wait(5) or {
+        "id": 1, "session_id": "s1", "template": "t", "text": "", "req": payload["req"]})
+
+    async def scenario() -> None:
+        async with running_host(hub, pairing), direct(pairing, pairing["token"]) as ws:
+            await recv_type(ws, "state")
+            for index in range(server.MAX_REMOTE_PENDING + 1):
+                await ws.send(json.dumps({"type": "ask", "req": f"r{index}", "template": "t"}))
+            error = await recv_type(ws, "error")
+            assert error["req"] == f"r{server.MAX_REMOTE_PENDING}"
+            assert "demasiados pedidos" in error["message"]
+            release.set()
 
     run(scenario())

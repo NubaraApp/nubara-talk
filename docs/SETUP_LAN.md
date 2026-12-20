@@ -9,7 +9,8 @@ funciona como siempre, sólo en `127.0.0.1`. Diseño y motivos en
 |---|---|---|
 | Captura, transcribe y traduce | Sí | No |
 | Guarda la base | Sí | No: lee la del anfitrión |
-| Pide respuestas al LLM o resúmenes | Sí | No |
+| Pide respuestas al LLM o resúmenes | Sí | Sí: las procesa el LLM del anfitrión |
+| Graba, comparte la pantalla, cambia modelos o claves | Sí | No |
 | Ve reuniones, transcripciones, traducciones y respuestas | Sí | Sí, en vivo |
 | Archivo de enlace | `data/lan/pair.json` | `data/lan/viewer.json` |
 
@@ -225,6 +226,22 @@ New-NetFirewallRule -DisplayName "Nubara Talk Tailscale" -Direction Inbound -Pro
 **ACL de Tailscale (opcional):** si compartís la tailnet con otras personas, limitá el
 puerto 8776 del anfitrión a tus equipos en las ACL de la consola de Tailscale.
 
+## Pedir respuestas desde el visor
+
+El visor tiene los mismos botones de respuesta que el anfitrión: **Responder al
+último**, las acciones sobre cada frase (Responder, Traducir, Explicar, Resumir), la
+barra de preguntas y **Resumen**. El pedido viaja al anfitrión, lo contesta **el modelo
+del anfitrión** (por ejemplo, ollama en la Mac) y la respuesta se escribe en vivo en las
+dos ventanas. Sirve para usar un equipo liviano como visor y dejar el trabajo pesado en
+el más potente. Ver ADR-054.
+
+- El desplegable de modelo del visor elige entre los modelos configurados en el
+  anfitrión; las claves de API nunca salen del anfitrión.
+- La ampliación automática la pide sólo la ventana que hizo la pregunta.
+- Los pedidos hacen fila con los del anfitrión, de a uno. Un visor puede tener hasta 8
+  en fila; más se rechazan con un aviso.
+- Las instrucciones de la reunión las pone el anfitrión: el visor no las ve ni las edita.
+
 ## Compartir la pantalla
 
 El anfitrión puede mandar su pantalla al visor: una o dos imágenes por segundo, sólo
@@ -264,9 +281,13 @@ anfitrión. Al cerrar la app del anfitrión se deja de compartir.
 
 - El tráfico va cifrado con TLS y el visor fija el certificado: un equipo en el medio
   no puede leer la reunión ni robar el token.
-- El visor sólo puede pedir `sessions`, `transcript`, `answers` y `search`. Cualquier
-  otro pedido cierra la conexión, y el anfitrión lo comprueba por su cuenta.
-- El visor no recibe catálogo de prompts, modelos, claves ni estados internos.
+- El visor sólo puede pedir `sessions`, `transcript`, `answers`, `search`, `ask` y
+  `resumen`. Cualquier otro pedido (grabar, compartir la pantalla, modelos, claves)
+  cierra la conexión, y el anfitrión lo comprueba por su cuenta.
+- El visor recibe el catálogo de plantillas para armar los botones, pero no la
+  configuración de modelos, claves ni estados internos.
+- Quien tenga `viewer.json` puede hacer que el LLM del anfitrión conteste, lo que con un
+  modelo de API gasta crédito de esa cuenta.
 - **No** protege contra quien tenga `viewer.json` o acceso a tu usuario en el
   anfitrión. Tampoco limita cuántos visores usan el mismo archivo.
 

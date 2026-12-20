@@ -1143,3 +1143,33 @@ tamaño: ~1 GB instalado en vez de unos pocos MB.
   empaquetado. Sólo Debian/Ubuntu tienen paquete; el `.deb` declara `parec` y
   `libportaudio2`.
 - Sólo x86-64.
+
+---
+
+## ADR-054 — El visor puede pedirle respuestas al LLM del anfitrión
+
+**Decisión:** además de leer, el visor LAN puede mandar `ask` y `resumen`. Los atiende el
+anfitrión con su configuración de modelos y la respuesta (`answer_start`, los trozos de
+`answer_chunk`, `answer` y `answer_saved`) va a todas las ventanas. Así un equipo
+liviano hace de visor y el más potente pone el modelo local (ollama en la Mac).
+
+**Qué sigue prohibido:** grabar, compartir la pantalla, guardar modelos, claves,
+descargas y precargas. El puente del visor los descarta y el anfitrión cierra la
+conexión con 1008 si le llegan igual (`VIEWER_REQUESTS` en `src/ui/lan.py`).
+
+**Respuesta a todas las ventanas:** antes la respuesta terminada volvía sólo a quien la
+pidió. Ahora sale por el broadcast, como su comienzo y sus trozos, y cada ventana la
+asocia por `req`. Sólo la ventana que hizo el pedido lanza la ampliación automática, o
+saldría una por ventana. Si el LLM falla, el error va a quien pidió y las demás
+reciben `answer_failed` para sacar la tarjeta que quedó "escribiendo…".
+
+**Sin bloquear al visor:** el anfitrión atiende los pedidos al LLM del visor en tareas
+aparte, como los de la ventana local, así el visor puede seguir leyendo y buscando
+mientras el modelo escribe. Hacen fila con los del anfitrión (`hub._work`), y un visor
+puede tener a lo sumo `MAX_REMOTE_PENDING` (8) en fila.
+
+**Costo aceptado:** quien tenga `viewer.json` puede hacer trabajar al LLM del
+anfitrión; con un modelo de API eso gasta crédito. El visor elige entre los modelos
+configurados en el anfitrión, pero nunca ve sus claves. Las instrucciones de la reunión
+siguen siendo del anfitrión.
+

@@ -207,7 +207,14 @@ function askQuestion(pregunta) {
 /** Cada pedido al LLM lleva un `req` propio, y el sidecar lo devuelve en todo lo que
  *  manda sobre él: es como se sabe de qué tarjeta es cada cosa cuando hay varios en fila. */
 let lastReq = 0;
-const nextReq = () => `${Date.now().toString(36)}-${++lastReq}`;
+/** Los pedidos de esta ventana. Las respuestas llegan a todas (anfitrión y visores):
+ *  sólo quien la pidió lanza la ampliación, o saldría una por ventana. */
+const ownReqs = new Set();
+const nextReq = () => {
+  const req = `${Date.now().toString(36)}-${++lastReq}`;
+  ownReqs.add(req);
+  return req;
+};
 
 function askKeys(template, keys, extra = {}) {
   // Una pregunta escrita se puede mandar sin selección; una receta, no: sin frases no
@@ -300,6 +307,7 @@ socket
   .on("answer_start", (msg) => forCurrent(msg) && answers.start(msg))
   .on("answer_chunk", (msg) => forCurrent(msg) && answers.chunk(msg))
   .on("answer", onAnswer)
+  .on("answer_failed", (msg) => answers.dropPending(msg.req))
   .on("aviso", (msg) => toast(msg.message))
   .on("escuchando", onEscuchando)
   .on("inactividad", onInactividad)
@@ -311,7 +319,10 @@ socket
   .on("error", (msg) => {
     // Sólo se va la tarjeta del pedido que falló: un error de otra cosa —bajar un
     // modelo, buscar— no tiene por qué llevarse lo que se está escribiendo.
-    if (msg.req) answers.dropPending(msg.req);
+    if (msg.req) {
+      answers.dropPending(msg.req);
+      ownReqs.delete(msg.req);
+    }
     if (!msg.req || msg.req === summarizeReq) summarizeDone();
     // Si el error llegó mientras arrancaba la reunión, la barra sigue diciendo
     // "arrancando…" y parece colgada. El estado real lo sabe `state`. Un audio trabado
@@ -339,6 +350,7 @@ function onPrompts(msg) {
 function onAnswer(msg) {
   // Un resumen que terminó después de que se abrió otra reunión ya está guardado en la
   // suya: vuelve al abrirla, y acá no pinta nada.
+  const mine = ownReqs.delete(msg.req);
   if (!forCurrent(msg)) return summarizeDone(msg.session_id);
   const card = answers.finish(msg);
   summarizeDone(msg.session_id);
@@ -347,7 +359,7 @@ function onAnswer(msg) {
   // propósito: ollama atiende una generación por vez, así que pedir la larga en paralelo
   // retrasaría justo la que se quiere leer ya. Y la larga necesita la corta como entrada.
   // Mientras se lee la de arriba, la de abajo se está escribiendo.
-  const next = msg.parent_id ? null : expansionOf(msg.template);
+  const next = msg.parent_id || !mine ? null : expansionOf(msg.template);
   const keys = card.keys();
   if (next && settings.autoExpand() && keys.length) {
     askKeys(next, keys, { respuesta: msg.text, parent_id: msg.id || null });
@@ -619,7 +631,6 @@ function summarizeDone(session) {
 }
 
 document.addEventListener("keydown", (event) => {
-  if (state.lan) return;
   if ((event.metaKey || event.ctrlKey) && event.key === "Enter") composer.trigger();
   // ⌘K deja el cursor en la barra: preguntar algo no debería costar buscar el campo
   // con el mouse en medio de una reunión.

@@ -51,7 +51,8 @@ from src.stt.vad import TurnDetector
 from src.ui.lan import (
     LAN_DIR,
     LOCAL_ORIGINS,
-    READ_ONLY,
+    REMOTE_ACTIONS,
+    VIEWER_REQUESTS,
     SHARED_EVENTS,
     host_options,
     load_pairing,
@@ -1273,6 +1274,10 @@ class Client:
 # un resumen de varios minutos.
 LIVIANOS = {"start", "stop", "sessions", "transcript", "answers", "search", "screen_share"}
 
+# Pedidos al LLM que un visor puede tener en fila a la vez. Alcanza de sobra para una
+# persona; más es un visor roto o abusivo llenando la fila del anfitrión.
+MAX_REMOTE_PENDING = 8
+
 
 async def handle(hub: Hub, socket: ServerConnection, token: str | None = None) -> None:
     remote = token is not None
@@ -1291,11 +1296,12 @@ async def handle(hub: Hub, socket: ServerConnection, token: str | None = None) -
     relay = None
     frames = None
     try:
-        if not remote:
-            catalogo = await asyncio.to_thread(hub.prompt_catalog)
-            await client.send(json.dumps({"type": "prompts", **catalogo}))
-            if hub.lan_error:
-                await client.send(json.dumps({"type": "error", "message": hub.lan_error, "code": "lan"}))
+        # El visor también recibe las plantillas: con ellas arma los botones para pedirle
+        # respuestas al anfitrión.
+        catalogo = await asyncio.to_thread(hub.prompt_catalog)
+        await client.send(json.dumps({"type": "prompts", **catalogo}))
+        if not remote and hub.lan_error:
+            await client.send(json.dumps({"type": "error", "message": hub.lan_error, "code": "lan"}))
         hub._clients.add(client)
         engine = hub._engine
         await client.send(json.dumps({
@@ -1316,11 +1322,21 @@ async def handle(hub: Hub, socket: ServerConnection, token: str | None = None) -
                 except (ValueError, UnicodeError):
                     await socket.close(1008, "Mensaje inválido")
                     break
-                if not isinstance(message, dict) or message.get("type") not in READ_ONLY:
-                    await socket.close(1008, "El visor LAN es de solo lectura")
+                kind = message.get("type") if isinstance(message, dict) else None
+                if kind not in VIEWER_REQUESTS:
+                    await socket.close(1008, "El visor LAN sólo puede leer y pedir respuestas")
                     break
-                await atender(hub, client, raw)
-                continue
+                if kind not in REMOTE_ACTIONS:
+                    await atender(hub, client, raw)
+                    continue
+                # Una respuesta tarda: si se atendiera acá, el visor no podría ni buscar
+                # mientras el LLM escribe.
+                if len(tasks) >= MAX_REMOTE_PENDING:
+                    await client.send(json.dumps({
+                        "type": "error", "req": message.get("req"),
+                        "message": "El anfitrión ya tiene demasiados pedidos de este visor en fila.",
+                    }))
+                    continue
             task = asyncio.create_task(atender(hub, client, raw))
             tasks.add(task)
             task.add_done_callback(tasks.discard)
@@ -1334,15 +1350,19 @@ async def handle(hub: Hub, socket: ServerConnection, token: str | None = None) -
 
 async def atender(hub: Hub, client: Client, raw: Any) -> None:
     """Atiende un mensaje. Los errores vuelven por el mismo socket, nunca matan la tarea."""
-    req = None
+    req = kind = None
     try:
         message = json.loads(raw)
-        req = message.get("req")
+        req, kind = message.get("req"), message.get("type")
         await dispatch(hub, client, message)
     except asyncio.CancelledError:
         raise
     except Exception as exc:  # noqa: BLE001 — cualquier fallo vuelve como error
         log.exception("fallo atendiendo %s", raw[:120])
+        # Las otras ventanas ya pusieron la tarjeta con `answer_start`: sin esto
+        # quedaría "escribiendo…" para siempre. El error en sí va sólo a quien pidió.
+        if kind in REMOTE_ACTIONS and req:
+            hub.emit("answer_failed", req=req)
         # `code` es lo que deja a la ventana ofrecer la salida en vez de sólo
         # avisar: sin modelo listo, abre el panel de modelos. Ver ADR-044.
         with contextlib.suppress(websockets.exceptions.ConnectionClosed):
@@ -1369,7 +1389,7 @@ async def dispatch(hub: Hub, socket: Client, message: dict[str, Any]) -> None:
             return await dispatch_lento(hub, socket, message)
 
     if kind == "screen_share":
-        # Sólo llega de la ventana local: el visor no puede pedirlo (READ_ONLY).
+        # Sólo llega de la ventana local: el visor no puede pedirlo (VIEWER_REQUESTS).
         await asyncio.to_thread(hub.set_screen_share, bool(message.get("on")))
         return
 
@@ -1408,13 +1428,15 @@ async def dispatch_lento(hub: Hub, socket: Client, message: dict[str, Any]) -> N
     """Lo que ocupa el LLM o la red. Corre con el candado de `hub._work` puesto."""
     kind = message.get("type")
 
+    # La respuesta terminada va a todas las ventanas, como su comienzo y sus trozos: la
+    # pida el anfitrión o un visor, se ve en las dos. Quién la pidió lo dice el `req`.
     if kind == "ask":
         answer = await asyncio.to_thread(hub.ask, message)
-        await socket.send(json.dumps({"type": "answer", **answer}))
+        hub.emit("answer", **answer)
         hub.emit("answer_saved", session_id=answer["session_id"])
     elif kind == "resumen":
         answer = await asyncio.to_thread(hub.summarize, message)
-        await socket.send(json.dumps({"type": "answer", **answer}))
+        hub.emit("answer", **answer)
         hub.emit("answer_saved", session_id=answer["session_id"])
 
     # ---------------------------------------------------------------- modelos
