@@ -187,8 +187,11 @@ prompts:
       Pedido: {pregunta}
 
       Si en la pantalla hay un ejercicio de programación (un enunciado, un editor con
-      código a medio escribir, un challenge de entrevista), resolvelo. Contestá en
-      {idioma}, corto y directo, con este formato:
+      código a medio escribir, un challenge de entrevista), resolvelo. Primero leé el
+      enunciado y los ejemplos que se ven, renglón por renglón: casi siempre están en
+      el editor o al costado, aunque haya otras ventanas o un video encima. Con lo que
+      se lea alcanza: no pidas aclaraciones ni digas que falta, resolvé lo que se ve.
+      Contestá en {idioma}, corto y directo, con este formato:
       **Problema:** qué pide, en una o dos frases, con la entrada y la salida.
       **Idea:** el enfoque que lo resuelve, en dos o tres frases que se puedan decir en
       voz alta.
@@ -230,9 +233,13 @@ prompts:
       2. **Cómo explicarlo:** el razonamiento paso a paso, como para decirlo en voz alta
          en la entrevista: de la idea ingenua a la buena, y por qué funciona.
       3. **Código:** la versión final, corregida si la corta tenía errores, con
-         comentarios breves. Respetá el lenguaje y la firma que se ven en el editor.
+         comentarios breves. Si hay un algoritmo más eficiente que el de la corta,
+         usá ese y decí en qué mejora. Respetá el lenguaje y la firma que se ven en
+         el editor.
       4. **Casos borde:** cuáles hay y cómo los cubre el código.
-      5. **Pruebas:** dos o tres ejemplos con entrada y salida esperada.
+      5. **Pruebas:** los ejemplos que se ven en la pantalla y uno o dos propios, con
+         entrada y salida esperada. Recorré el código a mano con cada uno para que la
+         salida sea la correcta.
       6. **Complejidad:** tiempo y espacio, y si se puede mejorar.
       7. **Preguntas que pueden venir:** dos o tres seguimientos probables del
          entrevistador, con una respuesta corta cada uno.
