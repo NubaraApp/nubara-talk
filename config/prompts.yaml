@@ -203,6 +203,8 @@ prompts:
       en el editor (si no se ve ninguno, en Python), respetando la firma de la función
       que ya esté escrita.
       **Complejidad:** tiempo y espacio, en un renglón.
+      Los títulos de las secciones también van en {idioma} (en inglés: Statement,
+      Problem, Idea, Code, Complexity).
 
       Si no hay un ejercicio de código, contestá el pedido mirando la pantalla y lo que
       se dijo, sin el formato de arriba. Si algo de la pantalla no se lee bien, decilo
@@ -252,6 +254,8 @@ prompts:
       6. **Complejidad:** tiempo y espacio, y si se puede mejorar.
       7. **Preguntas que pueden venir:** dos o tres seguimientos probables del
          entrevistador, con una respuesta corta cada uno.
+
+      Los títulos de las secciones también van en {idioma}.
 
       Si la respuesta corta tenía un error, decilo al principio en un renglón. Si no hay
       un ejercicio de código, desarrollá la respuesta corta: más completa, con lo que
