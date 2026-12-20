@@ -124,10 +124,18 @@ export function createAnswersPanel({ container, counter, filters, emptyHint, onA
   }
 
   /** Ampliar tiene sentido sobre una respuesta a un par de frases; sobre el resumen de
-   *  la reunión entera, no: pediría desarrollar una respuesta a una reunión completa. */
+   *  la reunión entera, no: pediría desarrollar una respuesta a una reunión completa.
+   *  Una respuesta sobre la pantalla se amplía con la ampliación de la pantalla, que
+   *  vuelve a mirarla; las de frases, con las que no la miran. */
   function fillActions(card) {
     const own = templates.find((template) => template.id === card.dataset.template);
-    const expandable = own?.alcance === "sesion" || own?.alcance === "pantalla" ? [] : templates.filter((template) => template.usa_respuesta);
+    const pantalla = own?.alcance === "pantalla";
+    const expandable =
+      own?.alcance === "sesion"
+        ? []
+        : templates.filter(
+            (template) => template.usa_respuesta && (template.alcance === "pantalla") === pantalla,
+          );
 
     card.setActions([
       ...expandable.map((template) =>
@@ -137,10 +145,13 @@ export function createAnswersPanel({ container, counter, filters, emptyHint, onA
           size: "xs",
           onClick: () => {
             const keys = card.keys();
-            if (!keys.length) return toast("Esa respuesta no guardó a qué frases contestaba.");
+            if (!keys.length && !pantalla) {
+              return toast("Esa respuesta no guardó a qué frases contestaba.");
+            }
             onAsk(template.id, keys, {
               respuesta: card.text(),
               parent_id: Number(card.dataset.id) || null,
+              ...(pantalla ? { pregunta: card.dataset.pregunta || "" } : {}),
             });
           },
         }),

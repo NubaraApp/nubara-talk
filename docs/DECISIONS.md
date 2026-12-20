@@ -1208,3 +1208,28 @@ pantalla porque no es local.
 **Fuera de alcance:** respuestas de pantalla sin botón de ampliar (ampliar no llevaría
 la imagen), capturar otro monitor que no sea el principal, y Wayland (ADR-053).
 
+## ADR-056 — La pantalla resuelve el ejercicio de código, en corta y larga
+
+**Decisión:** la plantilla `pantalla` prioriza el ejercicio de programación que se vea
+(el challenge de una entrevista técnica): problema, idea, código y complejidad. Si no hay
+código, contesta como antes. Igual que `responder` → `ampliar`, tiene
+`ampliar_con: pantalla_ampliar`, y la ventana pide la larga sola apenas está la corta.
+
+**Por qué dos tiempos:** en una entrevista hace falta algo que decir enseguida y, mientras
+se lo dice, una explicación cuidadosa. La corta corre con `ollama` (`think: false`,
+~17 s con una captura en este equipo); la larga con `ollama-razonando` (~53 s), que
+revisa la corta contra el enunciado, la corrige si hace falta y agrega casos borde,
+pruebas y preguntas de seguimiento. Ollama atiende una generación por vez, así que
+lanzarlas juntas retrasaría la corta.
+
+**La larga mira de nuevo:** `pantalla_ampliar` tiene `alcance: pantalla`, así que pasa
+por `_pick_vision` y lleva una captura nueva. Esto levanta lo que ADR-055 dejaba fuera de
+alcance. Con la captura nueva entra lo que haya aparecido del enunciado mientras tanto.
+Las mismas reglas que la corta: sólo modelos locales con visión, y desde el visor sólo
+mientras se comparte.
+
+**Sin frases elegidas:** la corta puede salir sin que se haya dicho nada (el enunciado
+está en la pantalla). La ventana amplía una respuesta de pantalla aunque no tenga turnos
+guardados, y le vuelve a mandar la pregunta original. Las ampliaciones de pantalla sólo
+se ofrecen sobre respuestas de pantalla, y las de frases sobre las de frases.
+

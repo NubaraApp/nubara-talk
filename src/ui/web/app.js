@@ -249,7 +249,10 @@ const nextReq = () => {
 function askKeys(template, keys, extra = {}) {
   // Una pregunta escrita se puede mandar sin selección; una receta, no: sin frases no
   // se sabe sobre qué correría.
-  if (!keys.length && !extra.pregunta) return toast("Elegí al menos una frase.");
+  // La ampliación de la pantalla tampoco: va sobre la captura, aunque no se haya dicho
+  // nada todavía.
+  const pantalla = templatesById.get(template)?.alcance === "pantalla";
+  if (!keys.length && !extra.pregunta && !pantalla) return toast("Elegí al menos una frase.");
   const req = nextReq();
   // La tarjeta aparece al pedirla y no cuando el sidecar empieza a escribirla: si está
   // contestando otra, la nueva podía tardar y parecía que no se había pedido nada.
@@ -392,8 +395,15 @@ function onAnswer(msg) {
   // Mientras se lee la de arriba, la de abajo se está escribiendo.
   const next = msg.parent_id || !mine ? null : expansionOf(msg.template);
   const keys = card.keys();
-  if (next && settings.autoExpand() && keys.length) {
-    askKeys(next, keys, { respuesta: msg.text, parent_id: msg.id || null });
+  // La de la pantalla se amplía aunque no se haya dicho nada: lo que importa es la
+  // captura, y la pregunta viaja de nuevo porque sin frases es lo único que la guía.
+  const pantalla = templatesById.get(msg.template)?.alcance === "pantalla";
+  if (next && settings.autoExpand() && (keys.length || pantalla)) {
+    askKeys(next, keys, {
+      respuesta: msg.text,
+      parent_id: msg.id || null,
+      ...(pantalla ? { pregunta: msg.pregunta || "" } : {}),
+    });
   }
 }
 

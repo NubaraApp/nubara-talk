@@ -281,8 +281,8 @@ def chunk_lines(lines: list[str], limit: int = MAX_CHARS_TRAMO) -> list[str]:
 # qué se pregunta si no se escribió nada, y qué se contesta cuando no se puede.
 PANTALLA_RENGLONES = 20
 PREGUNTA_PANTALLA = (
-    "¿Qué se está viendo en la pantalla, qué es lo importante, y qué convendría decir o "
-    "hacer ahora?"
+    "Si hay un ejercicio o challenge de código, resolverlo. Si no, explicar qué se ve, "
+    "qué es lo importante y qué convendría decir o hacer ahora."
 )
 PANTALLA_NO_COMPARTIDA = (
     "El anfitrión no está compartiendo la pantalla. Para que el modelo la mire desde el "

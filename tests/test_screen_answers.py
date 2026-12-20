@@ -156,6 +156,17 @@ def test_plantilla_de_pantalla(workdir: Path) -> None:
     # La pregunta es opcional: no es la plantilla de la barra.
     assert template.usa_pregunta is False
     assert template.etiqueta == "pantalla"
+    # Como Responder: corta primero, y la ventana pide sola la larga. Ver ADR-056.
+    assert template.ampliar_con == "pantalla_ampliar"
+
+
+def test_ampliacion_de_pantalla_razona_y_mira_la_captura(workdir: Path) -> None:
+    template = load_prompts("config/prompts.yaml").prompts["pantalla_ampliar"]
+    assert template.usa_pantalla is True
+    assert template.usa_respuesta is True
+    assert template.usa_pregunta is False
+    assert template.cli == "ollama-razonando"
+    assert template.etiqueta == "ampliacion"
 
 
 def test_captura_fija_en_alta_resolucion(monkeypatch: pytest.MonkeyPatch) -> None:

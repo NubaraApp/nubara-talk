@@ -700,6 +700,36 @@ def test_anfitrion_pide_que_el_modelo_mire_su_pantalla(hub: Hub, vision_llm: lis
     assert call["spec"] == "ollama"
 
 
+def test_ampliar_la_pantalla_sin_frases_razona_sobre_la_corta(
+    hub: Hub, vision_llm: list[dict]
+) -> None:
+    """La larga sale aunque no se haya dicho nada: va sobre la captura. Ver ADR-056."""
+
+    async def scenario() -> None:
+        hub.bind(asyncio.get_running_loop())
+        pump = asyncio.create_task(hub.pump())
+        try:
+            async with local_window(hub) as ws:
+                await ws.send(json.dumps({
+                    "type": "ask", "req": "p5", "template": "pantalla_ampliar",
+                    "session_id": "s1", "keys": [], "cli": None,
+                    "respuesta": "Usar un hash map: O(n).",
+                    "pregunta": "Resolvé el challenge",
+                }))
+                answer = await recv_type(ws, "answer")
+                assert answer["template"] == "pantalla_ampliar"
+        finally:
+            pump.cancel()
+            await asyncio.gather(pump, return_exceptions=True)
+
+    run(scenario())
+    call = vision_llm[0]
+    assert call["images"] == [b"JPEG-DE-PRUEBA"]
+    assert call["spec"] == "ollama-razonando"
+    assert "Usar un hash map: O(n)." in call["prompt"]
+    assert "Resolvé el challenge" in call["prompt"]
+
+
 def test_visor_no_puede_pedir_la_pantalla_si_no_se_comparte(
     hub: Hub, pairing: dict, vision_llm: list[dict]
 ) -> None:

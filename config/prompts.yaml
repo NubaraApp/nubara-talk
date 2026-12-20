@@ -164,13 +164,18 @@ prompts:
   # sólo a un modelo local que ve (gemma4, qwen2.5vl, llava): la captura nunca sale de
   # la máquina. `{pregunta}` es lo que se haya escrito en la barra; si está vacía, el
   # sidecar pone una por defecto. Ver ADR-055.
+  #
+  # Como Responder: primero una respuesta corta, sin razonar, para tener algo que decir
+  # ya; apenas termina, la ventana pide sola `pantalla_ampliar`, que razona y desarrolla.
+  # Pensada sobre todo para el ejercicio de código de una entrevista técnica. Ver ADR-056.
   - id: pantalla
     alcance: pantalla
     idioma: propio
     etiqueta: pantalla
+    ampliar_con: pantalla_ampliar
     corto: Pantalla
     nombre: Explicar la pantalla
-    descripcion: Mira la pantalla del anfitrión y lo último que se dijo, y contesta.
+    descripcion: Mira la pantalla y lo último que se dijo; si hay un ejercicio de código, lo resuelve.
     plantilla: |
       {instrucciones}
       Junto a este mensaje va una captura de la pantalla de quien está en la reunión:
@@ -179,11 +184,62 @@ prompts:
       Lo último que se dijo en la reunión:
       {fragmento}
 
-      Contestá en {idioma}: {pregunta}
+      Pedido: {pregunta}
 
-      Basate en lo que se ve en la captura y en lo que se dijo. Si algo de la
-      pantalla no se lee bien, decilo en vez de inventarlo. Sin preámbulo ni
-      comentarios sobre la tarea.
+      Si en la pantalla hay un ejercicio de programación (un enunciado, un editor con
+      código a medio escribir, un challenge de entrevista), resolvelo. Contestá en
+      {idioma}, corto y directo, con este formato:
+      **Problema:** qué pide, en una o dos frases, con la entrada y la salida.
+      **Idea:** el enfoque que lo resuelve, en dos o tres frases que se puedan decir en
+      voz alta.
+      **Código:** la solución completa en un bloque de código, en el lenguaje que se ve
+      en el editor (si no se ve ninguno, en Python), respetando la firma de la función
+      que ya esté escrita.
+      **Complejidad:** tiempo y espacio, en un renglón.
+
+      Si no hay un ejercicio de código, contestá el pedido mirando la pantalla y lo que
+      se dijo. Si algo de la pantalla no se lee bien, decilo en vez de inventarlo. Sin
+      preámbulo ni comentarios sobre la tarea.
+
+  # La ampliación de la pantalla: razona antes de contestar. Toma la respuesta corta y
+  # una captura nueva, por si el enunciado siguió en pantalla. No es un botón: la pide la
+  # ventana sola cuando termina `pantalla`.
+  - id: pantalla_ampliar
+    alcance: pantalla
+    idioma: propio
+    etiqueta: ampliacion
+    cli: ollama-razonando
+    corto: Ampliar
+    nombre: Desarrollar lo de la pantalla
+    descripcion: Revisa la solución corta y la explica a fondo, paso a paso.
+    plantilla: |
+      {instrucciones}
+      Junto a este mensaje va una captura de la pantalla de quien está en la reunión.
+
+      Lo último que se dijo en la reunión:
+      {fragmento}
+
+      Pedido: {pregunta}
+
+      Ya hay una respuesta corta:
+      {respuesta}
+
+      Si en la pantalla hay un ejercicio de programación, revisá esa solución con
+      cuidado contra el enunciado y desarrollala en {idioma}:
+      1. **Enunciado:** qué pide exactamente, con las restricciones que se vean.
+      2. **Cómo explicarlo:** el razonamiento paso a paso, como para decirlo en voz alta
+         en la entrevista: de la idea ingenua a la buena, y por qué funciona.
+      3. **Código:** la versión final, corregida si la corta tenía errores, con
+         comentarios breves. Respetá el lenguaje y la firma que se ven en el editor.
+      4. **Casos borde:** cuáles hay y cómo los cubre el código.
+      5. **Pruebas:** dos o tres ejemplos con entrada y salida esperada.
+      6. **Complejidad:** tiempo y espacio, y si se puede mejorar.
+      7. **Preguntas que pueden venir:** dos o tres seguimientos probables del
+         entrevistador, con una respuesta corta cada uno.
+
+      Si la respuesta corta tenía un error, decilo al principio en un renglón. Si no hay
+      un ejercicio de código, desarrollá la respuesta corta: más completa, con lo que
+      conviene decir o hacer ahora. Sin preámbulo ni comentarios sobre la tarea.
 
   # ------------------------------------------------------------------ fin de reunión
   # Estas dos corren sobre la conversación entera, no sobre una selección. Por eso

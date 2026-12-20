@@ -246,8 +246,23 @@ el más potente. Ver ADR-054.
 
 El botón **Explicar pantalla** le pasa al modelo del anfitrión una captura de su pantalla
 junto con lo último que se dijo. Si escribiste algo en la barra de preguntas, va como
-pregunta ("¿qué número está resaltado?"). Si no, el modelo explica qué se ve y qué
-convendría decir o hacer. Ver ADR-055.
+pregunta ("¿qué número está resaltado?"). Si no, y en la pantalla hay un ejercicio de
+código (un challenge de entrevista técnica, un editor con la función a medio escribir),
+lo resuelve; si no hay código, explica qué se ve y qué convendría decir o hacer.
+Ver ADR-055 y ADR-056.
+
+Contesta en dos tiempos, como **Responder**:
+
+1. **Corta** (`pantalla`, sin razonar, ~15-20 s con gemma4): problema, idea en dos o tres
+   frases para decir en voz alta, código completo en el lenguaje del editor y
+   complejidad. Es para tener algo que decir ya.
+2. **Larga** (`pantalla_ampliar`, con `ollama-razonando`, ~50 s): sale sola apenas
+   termina la corta, con una captura nueva. Revisa la corta contra el enunciado y la
+   desarrolla: explicación paso a paso, código final corregido, casos borde, pruebas,
+   complejidad y preguntas que puede hacer el entrevistador. Se apaga con la opción de
+   ampliar sola; también queda el botón **Ampliar** en la tarjeta.
+
+En el cuadro de instrucciones podés fijar el lenguaje ("contestá en TypeScript").
 
 - **Desde el visor** aparece sólo mientras el anfitrión comparte la pantalla. El visor
   manda el pedido y la Mac captura, consulta a su modelo y devuelve la respuesta a las

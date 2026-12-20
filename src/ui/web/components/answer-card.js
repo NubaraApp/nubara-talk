@@ -24,6 +24,9 @@ export function AnswerCard(data, { templateName, templateTag }) {
     node.dataset.turnos = values.turnos || JSON.stringify(values.keys || []);
     node.dataset.id = values.id || "";
     node.dataset.template = values.template || "";
+    // Lo que se preguntó. La ampliación de la pantalla lo vuelve a mandar: sin frases
+    // elegidas, es lo único que dice qué se quería de la captura.
+    node.dataset.pregunta = values.pregunta || "";
     // De qué respuesta cuelga: si el panel se recarga mientras se escribe, es por lo que
     // vuelve a encontrar su grupo.
     node.dataset.parent = values.parent_id || "";
