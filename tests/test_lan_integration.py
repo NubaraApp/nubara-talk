@@ -805,3 +805,30 @@ def test_la_pantalla_contesta_en_el_idioma_de_la_reunion(hub: Hub, vision_llm: l
 
     run(scenario())
     assert "inglés" in vision_llm[0]["prompt"]
+
+
+def test_sin_pantallas_usa_el_ultimo_cuadro_compartido(
+    hub: Hub, vision_llm: list[dict], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Mientras macOS reconfigura las pantallas, mss puede no dar ninguna."""
+    from src.ui import server
+
+    def sin_pantallas() -> bytes:
+        raise RuntimeError("Region has zero or negative size")
+
+    monkeypatch.setattr(server, "grab_still", sin_pantallas)
+    hub._screen_frame = b"CUADRO-COMPARTIDO"
+
+    async def scenario() -> None:
+        hub.bind(asyncio.get_running_loop())
+        pump = asyncio.create_task(hub.pump())
+        try:
+            async with local_window(hub) as ws:
+                await ws.send(screen_ask("p10"))
+                await recv_text_type(ws, "answer")
+        finally:
+            pump.cancel()
+            await asyncio.gather(pump, return_exceptions=True)
+
+    run(scenario())
+    assert vision_llm[0]["images"] == [b"CUADRO-COMPARTIDO"]

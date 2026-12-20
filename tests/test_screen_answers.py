@@ -187,8 +187,15 @@ def test_captura_fija_bloqueada_avisa(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_pick_monitor_sin_pantallas_sueltas_usa_el_lienzo():
     # Mientras macOS reconfigura las pantallas, mss puede listar sólo el lienzo.
-    lienzo, una, otra = {"id": 0}, {"id": 1}, {"id": 2}
+    lienzo, una, otra = ({"id": i, "width": 10, "height": 10} for i in range(3))
     assert capture.pick_monitor([lienzo, una, otra], 2) is otra
     assert capture.pick_monitor([lienzo, una], 3) is una
     assert capture.pick_monitor([lienzo], 1) is lienzo
     assert capture.pick_monitor([], 1) is None
+
+
+def test_pick_monitor_descarta_pantallas_de_tamano_cero():
+    vacia = {"left": 0, "top": 0, "width": 0, "height": 0}
+    una = {"left": 0, "top": 0, "width": 1920, "height": 1080}
+    assert capture.pick_monitor([vacia], 1) is None
+    assert capture.pick_monitor([vacia, vacia, una], 1) is una

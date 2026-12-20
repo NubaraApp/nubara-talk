@@ -1054,7 +1054,7 @@ class Hub:
             spec = self._pick_vision(payload.get("cli"), template.cli)
             # Antes de `answer_start`: si no hay permiso, el error llega sin tarjeta
             # colgada en ninguna ventana.
-            images: tuple[bytes, ...] = (grab_still(),)
+            images: tuple[bytes, ...] = (self._still(),)
         else:
             spec = self._pick_cli(payload.get("cli"), template.cli)
             images = ()
@@ -1139,6 +1139,19 @@ class Hub:
 
 
     # ------------------------------------------------------------------ resumen
+
+    def _still(self) -> bytes:
+        """La captura para el modelo. Si macOS no da ninguna pantalla en ese momento
+        (pasa mientras reconfigura las pantallas) y se está compartiendo, sirve el
+        último cuadro de la transmisión: es la misma pantalla, con menos resolución."""
+        try:
+            return grab_still()
+        except Exception:
+            frame = self._screen_frame
+            if frame is None:
+                raise
+            log.warning("captura fallida; uso el último cuadro compartido", exc_info=True)
+            return frame
 
     def session_lines(self, session_id: str) -> tuple[list[str], list[dict[str, Any]]]:
         """La conversación entera como renglones `Quién: texto`, sin ecos ni parciales."""

@@ -191,16 +191,20 @@ def pick_monitor(monitors: list, monitor: int) -> dict | None:
     macOS reconfigura las pantallas (una que se duerme, se conecta o cambia de
     resolución) la lista puede llegar sin ninguna pantalla suelta: ahí sirve el lienzo.
     """
-    if 0 < monitor < len(monitors):
+    def usable(area: dict) -> bool:
+        return area.get("width", 0) > 0 and area.get("height", 0) > 0
+
+    if 0 < monitor < len(monitors) and usable(monitors[monitor]):
         return monitors[monitor]
-    if len(monitors) > 1:
-        return monitors[1]
-    return monitors[0] if monitors else None
+    for area in monitors[1:] + monitors[:1]:
+        if usable(area):
+            return area
+    return None
 
 
 # Una lista de pantallas vacía dura lo que tarda macOS en reconfigurarlas.
-STILL_RETRIES = 5
-STILL_RETRY_S = 0.2
+STILL_RETRIES = 8
+STILL_RETRY_S = 0.25
 
 
 def grab_still(
@@ -218,9 +222,12 @@ def grab_still(
         for attempt in range(STILL_RETRIES):
             with mss.MSS() as screen:
                 monitors = screen.monitors
-                area = monitors[monitor] if 0 < monitor < len(monitors) else None
-                if area is None and attempt == STILL_RETRIES - 1:
-                    area = pick_monitor(monitors, monitor)
+                area = pick_monitor(monitors, monitor)
+                # La pantalla pedida puede haberse ido; otra sirve recién al último intento.
+                if area is not None and attempt < STILL_RETRIES - 1 and not (
+                    0 < monitor < len(monitors) and area is monitors[monitor]
+                ):
+                    area = None
                 if area is not None:
                     shot = screen.grab(area)
                     size, bgra = shot.size, shot.bgra
