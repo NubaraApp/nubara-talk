@@ -8,14 +8,25 @@
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use tauri::{
+    image::Image,
     menu::{Menu, MenuItem},
-    tray::TrayIconBuilder,
-    Manager, RunEvent, WindowEvent,
+    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    AppHandle, Manager, PhysicalPosition, Rect, RunEvent, Runtime, WebviewUrl,
+    WebviewWindowBuilder, WindowEvent,
 };
 
 struct Sidecar(Mutex<Option<Child>>);
+
+/// Cuándo se ocultó por última vez la ventanita del calendario. Hacer clic en el ícono
+/// mientras está abierta primero le saca el foco (y la oculta) y después llega el clic:
+/// sin esto, el mismo clic la volvería a abrir.
+struct TrayHidden(Mutex<Option<Instant>>);
+
+const TRAY_WINDOW: &str = "tray";
+const TRAY_SIZE: (f64, f64) = (260.0, 322.0);
 
 /// En macOS, la app sólo aparece en el Dock (y en Cmd+Tab) mientras la ventana está
 /// abierta. Cerrada, sigue corriendo en segundo plano con el ícono de la barra de menús
@@ -32,6 +43,92 @@ fn set_dock_visible<R: tauri::Runtime>(app: &tauri::AppHandle<R>, visible: bool)
 
 #[cfg(not(target_os = "macos"))]
 fn set_dock_visible<R: tauri::Runtime>(_app: &tauri::AppHandle<R>, _visible: bool) {}
+
+/// Muestra la ventana principal (y la app en el Dock) desde la barra de menús.
+fn show_main<R: Runtime>(app: &AppHandle<R>) {
+    hide_tray_window(app);
+    set_dock_visible(app, true);
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+}
+
+fn hide_tray_window<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(window) = app.get_webview_window(TRAY_WINDOW) {
+        if window.is_visible().unwrap_or(false) {
+            let _ = window.hide();
+            *app.state::<TrayHidden>().0.lock().unwrap() = Some(Instant::now());
+        }
+    }
+}
+
+/// La ventanita del ícono: un calendario con "Abrir" y "Salir" debajo. Se crea oculta
+/// al arrancar para que aparezca al instante.
+fn build_tray_window<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
+    WebviewWindowBuilder::new(app, TRAY_WINDOW, WebviewUrl::App("tray.html".into()))
+        .title("Calendario")
+        .inner_size(TRAY_SIZE.0, TRAY_SIZE.1)
+        .resizable(false)
+        .decorations(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .visible_on_all_workspaces(true)
+        .visible(false)
+        .build()?;
+    Ok(())
+}
+
+/// Abre o cierra la ventanita, centrada bajo el ícono y sin salirse de la pantalla.
+fn toggle_tray_window<R: Runtime>(app: &AppHandle<R>, icon: Rect) {
+    let Some(window) = app.get_webview_window(TRAY_WINDOW) else {
+        return;
+    };
+    if window.is_visible().unwrap_or(false) {
+        hide_tray_window(app);
+        return;
+    }
+    let just_hidden = app
+        .state::<TrayHidden>()
+        .0
+        .lock()
+        .unwrap()
+        .is_some_and(|at| at.elapsed() < Duration::from_millis(300));
+    if just_hidden {
+        return;
+    }
+
+    let scale = window.scale_factor().unwrap_or(1.0);
+    let position = icon.position.to_physical::<f64>(scale);
+    let size = icon.size.to_physical::<f64>(scale);
+    let width = TRAY_SIZE.0 * scale;
+    let mut x = position.x + size.width / 2.0 - width / 2.0;
+    let y = position.y + size.height + 4.0 * scale;
+    if let Ok(Some(monitor)) = app.monitor_from_point(position.x, position.y) {
+        let left = monitor.position().x as f64;
+        let right = left + monitor.size().width as f64;
+        x = x.clamp(left + 8.0 * scale, (right - width - 8.0 * scale).max(left));
+    }
+    let _ = window.set_position(PhysicalPosition::new(x, y));
+    let _ = window.show();
+    let _ = window.set_focus();
+}
+
+#[tauri::command]
+fn tray_open(app: AppHandle) {
+    show_main(&app);
+}
+
+#[tauri::command]
+fn tray_hide(app: AppHandle) {
+    hide_tray_window(&app);
+}
+
+#[tauri::command]
+fn tray_quit(app: AppHandle) {
+    app.exit(0);
+}
 
 /// Raíz del repo. En desarrollo se corre desde `src-tauri/`; empaquetado, el sidecar
 /// se resuelve contra el directorio de recursos del bundle.
@@ -117,29 +214,39 @@ fn main() {
 
     let app = tauri::Builder::default()
         .manage(Sidecar(Mutex::new(None)))
+        .manage(TrayHidden(Mutex::new(None)))
+        .invoke_handler(tauri::generate_handler![tray_open, tray_hide, tray_quit])
         .setup(move |app| {
-            let show = MenuItem::with_id(app, "show", "Abrir Nubara Talk", true, None::<&str>)?;
-            let quit = MenuItem::with_id(app, "quit", "Salir de Nubara Talk", true, None::<&str>)?;
+            let show = MenuItem::with_id(app, "show", "Abrir Nubara", true, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", "Salir de Nubara", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&show, &quit])?;
-            let mut tray = TrayIconBuilder::new()
+            // Ícono de calendario blanco. En macOS va como plantilla: el sistema lo
+            // pinta igual que sus propios íconos (blanco con la barra oscura). Clic
+            // izquierdo abre el calendario; el menú queda para el clic derecho y para
+            // Linux, donde la bandeja no avisa de los clics.
+            TrayIconBuilder::new()
+                .icon_templated(Image::from_bytes(include_bytes!("../icons/tray-calendar.png"))?)
                 .menu(&menu)
-                .tooltip("Nubara Talk")
+                .show_menu_on_left_click(cfg!(not(target_os = "macos")))
+                .tooltip("Calendario")
                 .on_menu_event(|app, event| match event.id().as_ref() {
-                    "show" => {
-                        set_dock_visible(app, true);
-                        if let Some(window) = app.get_webview_window("main") {
-                            let _ = window.show();
-                            let _ = window.unminimize();
-                            let _ = window.set_focus();
-                        }
-                    }
+                    "show" => show_main(app),
                     "quit" => app.exit(0),
                     _ => {}
-                });
-            if let Some(icon) = app.default_window_icon() {
-                tray = tray.icon(icon.clone());
-            }
-            tray.build(app)?;
+                })
+                .on_tray_icon_event(|tray, event| {
+                    if let TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        rect,
+                        ..
+                    } = event
+                    {
+                        toggle_tray_window(tray.app_handle(), rect);
+                    }
+                })
+                .build(app)?;
+            build_tray_window(app.handle())?;
 
             let bundled = if std::env::var_os("NUBARA_ROOT").is_none() {
                 bundled_sidecar(&app.path().resource_dir()?)
@@ -164,13 +271,20 @@ fn main() {
             }
             Ok(())
         })
-        .on_window_event(|window, event| {
-            if let WindowEvent::CloseRequested { api, .. } = event {
+        .on_window_event(|window, event| match event {
+            // La ventanita se cierra sola al hacer clic fuera, como un menú.
+            WindowEvent::Focused(false) if window.label() == TRAY_WINDOW => {
+                hide_tray_window(window.app_handle());
+            }
+            WindowEvent::CloseRequested { api, .. } => {
                 if window.hide().is_ok() {
                     api.prevent_close();
-                    set_dock_visible(window.app_handle(), false);
+                    if window.label() != TRAY_WINDOW {
+                        set_dock_visible(window.app_handle(), false);
+                    }
                 }
             }
+            _ => {}
         })
         .build(tauri::generate_context!())
         .expect("no se pudo construir la app");

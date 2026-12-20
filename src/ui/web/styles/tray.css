@@ -1,0 +1,113 @@
+/* Ventanita del ícono de la barra de menús. Lee los mismos tokens que la app. */
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--popover);
+  color: var(--popover-foreground);
+  font: 13px/1.4 Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+  -webkit-user-select: none;
+  user-select: none;
+  cursor: default;
+}
+
+.tray {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 10px;
+  border: 1px solid var(--border);
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.cal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.cal-title {
+  font-weight: 600;
+  text-transform: capitalize;
+  padding: 2px 8px;
+  border-radius: var(--radius-xs);
+}
+
+.cal-nav {
+  width: 26px;
+  height: 26px;
+  font-size: 18px;
+  line-height: 1;
+  border-radius: var(--radius-xs);
+  color: var(--muted-foreground);
+}
+
+.cal-nav:hover,
+.cal-title:hover,
+.tray-action:hover {
+  background: var(--muted);
+  color: var(--foreground);
+}
+
+.cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+  text-align: center;
+}
+
+.cal-weekday {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--subtle-foreground);
+  padding: 2px 0 4px;
+}
+
+.cal-day {
+  width: 26px;
+  height: 26px;
+  margin: 0 auto;
+  line-height: 26px;
+  border-radius: 999px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cal-day[data-outside] {
+  color: var(--subtle-foreground);
+  opacity: 0.55;
+}
+
+.cal-day[data-today] {
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-weight: 600;
+}
+
+.tray-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.tray-action {
+  text-align: left;
+  padding: 6px 8px;
+  border-radius: var(--radius-xs);
+}

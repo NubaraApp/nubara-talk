@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <title>Calendario</title>
+  <link rel="stylesheet" href="styles/tokens.css" />
+  <link rel="stylesheet" href="styles/tray.css" />
+</head>
+<body>
+  <!-- La ventanita que abre el ícono de la barra de menús: un calendario y, debajo,
+       las dos acciones de la app. No habla con el sidecar; sólo con la ventana nativa. -->
+  <main class="tray">
+    <header class="cal-head">
+      <button type="button" class="cal-nav" id="prev" aria-label="Mes anterior">‹</button>
+      <button type="button" class="cal-title" id="title" title="Volver a hoy"></button>
+      <button type="button" class="cal-nav" id="next" aria-label="Mes siguiente">›</button>
+    </header>
+    <div class="cal-grid" id="grid" role="grid"></div>
+
+    <nav class="tray-actions">
+      <button type="button" class="tray-action" id="open">Abrir Nubara</button>
+      <button type="button" class="tray-action" id="quit">Salir de Nubara</button>
+    </nav>
+  </main>
+  <script type="module" src="tray.js"></script>
+</body>
+</html>
