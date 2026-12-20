@@ -49,6 +49,9 @@ async def check_lan(pairing_file: Path) -> None:
         assert hashlib.sha256(peer).hexdigest() == pairing["fingerprint"]
         await socket.send(pairing["token"])
         assert await asyncio.wait_for(socket.recv(), timeout=5) == "paired"
+        # The viewer gets the prompt catalog first, to build its answer buttons (ADR-054).
+        prompts = json.loads(await asyncio.wait_for(socket.recv(), timeout=5))
+        assert prompts["type"] == "prompts" and prompts["templates"]
         assert json.loads(await asyncio.wait_for(socket.recv(), timeout=5))["type"] == "state"
         await socket.send('{"type":"sessions"}')
         assert json.loads(await asyncio.wait_for(socket.recv(), timeout=5))["type"] == "sessions"
