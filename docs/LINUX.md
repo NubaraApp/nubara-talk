@@ -46,7 +46,7 @@ instalado pregunta antes de bajar otra versión.
 
 ### A mano
 
-Bajá el `.deb` o el AppImage del artefacto **Nubara-Talk-Linux-x64** del workflow
+Bajá el `.deb` del artefacto **Nubara-Talk-Linux-x64** del workflow
 [Linux app](../.github/workflows/linux.yml) (pestaña Actions del repo).
 
 Debian / Ubuntu:
@@ -55,12 +55,8 @@ Debian / Ubuntu:
 sudo apt install ./nubara-talk_0.1.0_amd64.deb
 ```
 
-AppImage (otras distros: instalá antes `parec` y `libportaudio2` con su gestor de paquetes):
-
-```bash
-chmod +x Nubara_Talk_0.1.0_amd64.AppImage
-./Nubara_Talk_0.1.0_amd64.AppImage
-```
+Otras distros: por ahora no hay paquete. El AppImage no se arma porque `linuxdeploy`
+falla con el Python empaquetado (ADR-053); queda como pendiente.
 
 Los datos de la app (base, enlace LAN, modelos, log) quedan en
 `~/.local/share/com.nubara-talk.app`. El log del sidecar es `sidecar.log` en esa carpeta.
@@ -95,8 +91,6 @@ PY="/usr/lib/Nubara Talk/sidecar/python/bin/python3"
   --copy_files tokenizer.json tokenizer_config.json special_tokens_map.json sentencepiece.bpe.model
 ```
 
-(Con el AppImage, la ruta del Python es la de `sidecar/python/bin/python3` dentro del
-AppImage montado; es más simple convertir el modelo en otro equipo y copiar la carpeta.)
 
 Whisper se baja solo la primera vez que grabás.
 
@@ -148,7 +142,7 @@ sudo apt install libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
 ./scripts/build-linux.sh
 ```
 
-Deja el `.deb` y el AppImage en `src-tauri/target/release/bundle/`. `SIDECAR_ONLY=1`
+Deja el `.deb` en `src-tauri/target/release/bundle/`. `SIDECAR_ONLY=1`
 arma sólo el Python con el motor en `build/linux-sidecar`, sin Node ni Rust.
 
 Prueba de humo del motor empaquetado (la misma que corre CI; necesita una salida de

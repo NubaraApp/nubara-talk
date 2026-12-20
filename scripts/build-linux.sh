@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Build de la app completa para Linux: .deb y AppImage (ADR-053).
+# Build de la app completa para Linux: .deb (ADR-053). Sin AppImage: linuxdeploy falla
+# con las librerías del Python empaquetado.
 #
 # Igual que el instalador de Windows, el bundle trae su propio Python con el motor entero
 # (captura, Whisper, NLLB, Silero, enlace LAN y pantalla): no usa el Python del sistema.
 # El intérprete es un python-build-standalone que instala uv, porque es reubicable: corre
-# desde /usr/lib/... o desde dentro del AppImage sin rutas fijas.
+# desde /usr/lib/... sin rutas fijas.
 #
 # Requiere uv, Node, Rust y las dependencias de Tauri para Linux (ver docs/LINUX.md).
 # SIDECAR_ONLY=1 arma sólo build/linux-sidecar, sin Node ni Rust: sirve para probar el
@@ -60,4 +61,4 @@ if [ "${SIDECAR_ONLY:-0}" = 1 ]; then
 fi
 
 npm ci
-npm run build -- --bundles deb,appimage --config src-tauri/linux-app.conf.json
+npm run build -- --bundles deb --config src-tauri/linux-app.conf.json

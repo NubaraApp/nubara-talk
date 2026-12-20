@@ -1111,7 +1111,7 @@ Linux no hay anfitrión todavía (ADR-051), así que tampoco se comparte desde a
 
 ## ADR-053 — Linux como plataforma completa: monitor de PulseAudio y Python propio
 
-**Decisión:** Linux deja de ser sólo visor. El `.deb` y el AppImage traen la app entera,
+**Decisión:** Linux deja de ser sólo visor. El `.deb` trae la app entera,
 como el instalador de Windows, y Linux puede ser anfitrión.
 
 **Audio del sistema:** `src/audio/pulse.py` lanza `parec` sobre `@DEFAULT_MONITOR@`, el
@@ -1124,8 +1124,7 @@ arrancar y no como pista vacía. El micrófono sigue por PortAudio; los "Monitor
 tratan como entradas virtuales y se saltean.
 
 **Python propio:** python-build-standalone 3.12 (instalado con `uv python install`),
-porque es reubicable y corre desde `/usr/lib/...` o desde el AppImage montado sin rutas
-fijas. Se le instalan torch CPU y `requirements.txt`, igual que en Windows. La app lo
+porque es reubicable y corre desde `/usr/lib/...` sin rutas fijas. Se le instalan torch CPU y `requirements.txt`, igual que en Windows. La app lo
 detecta por `sidecar/python/bin/python3` y lo arranca con `PYTHONPATH` en el sidecar.
 
 **Pantalla:** `mss` habla X11. En Wayland no hay captura directa, sólo el portal de
@@ -1140,5 +1139,7 @@ tamaño: ~1 GB instalado en vez de unos pocos MB.
 - Cambiar de salida en medio de una reunión no se sigue: `@DEFAULT_MONITOR@` se resuelve
   al conectar.
 - Pantalla compartida sólo en X11 hasta implementar el portal ScreenCast.
-- El AppImage necesita `parec` y `libportaudio2` del sistema; el `.deb` los declara.
+- Sin AppImage por ahora: `linuxdeploy` falla al procesar las librerías del Python
+  empaquetado. Sólo Debian/Ubuntu tienen paquete; el `.deb` declara `parec` y
+  `libportaudio2`.
 - Sólo x86-64.

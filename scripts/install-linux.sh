@@ -53,7 +53,7 @@ ask() {
 
 # --- Comprobaciones -----------------------------------------------------------------
 [ "$(id -u)" -ne 0 ] || die "Córrelo con tu usuario, no como root: pide sudo cuando hace falta."
-command -v apt-get > /dev/null || die "Este instalador es para Debian/Ubuntu. En otras distros usa el AppImage (docs/LINUX.md)."
+command -v apt-get > /dev/null || die "Este instalador es para Debian/Ubuntu. En otras distros todavía no hay paquete (docs/LINUX.md)."
 [ "$(uname -m)" = x86_64 ] || die "El paquete es sólo para x86-64 (este equipo es $(uname -m))."
 sudo -v || die "Hace falta sudo para instalar paquetes."
 

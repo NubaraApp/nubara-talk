@@ -42,7 +42,7 @@ Todas las rutas de esta guía son relativas a la carpeta de datos de la app:
 | Desarrollo (`npm run dev`) o build de macOS | la raíz del proyecto (`~/Documents/nubara-talk`) |
 | macOS con `NUBARA_ROOT` definido | el valor de `NUBARA_ROOT` |
 | Instalador de Windows | `%LOCALAPPDATA%\com.nubara-talk.app` |
-| `.deb` o AppImage de Linux | `~/.local/share/com.nubara-talk.app` |
+| `.deb` de Linux | `~/.local/share/com.nubara-talk.app` |
 | Linux desde el código (`npm run dev`) | la raíz del proyecto |
 
 **Linux** puede ser anfitrión o visor, igual que macOS y Windows (ADR-053). Como

@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   build:
-    # 22.04: el glibc más viejo con webkit2gtk-4.1, para que el AppImage corra en más distros.
+    # 22.04: el glibc más viejo con webkit2gtk-4.1, para que el .deb instale en más versiones.
     runs-on: ubuntu-22.04
     timeout-minutes: 60
     steps:
@@ -30,14 +30,13 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-      - name: Build .deb y AppImage
+      - name: Build .deb
         run: ./scripts/build-linux.sh
       - uses: actions/upload-artifact@v7
         with:
           name: Nubara-Talk-Linux-x64
           path: |
             src-tauri/target/release/bundle/deb/*.deb
-            src-tauri/target/release/bundle/appimage/*.AppImage
           if-no-files-found: error
           compression-level: 0
 

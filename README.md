@@ -275,7 +275,7 @@ segundo, sólo cuando cambia): botón **Compartir pantalla**. Ver
 ¿Equipos en redes distintas? Instala Tailscale en los dos y usa la IP `100.x.y.z` del
 anfitrión, o pasa `tailscale` en lugar de la IP. Detalle en
 [docs/SETUP_LAN.md](docs/SETUP_LAN.md#enlace-por-tailscale). Linux tiene la app completa
-(`.deb` y AppImage): captura el audio del sistema por PulseAudio/PipeWire, transcribe,
+(`.deb` para Debian/Ubuntu): captura el audio del sistema por PulseAudio/PipeWire, transcribe,
 traduce y puede ser anfitrión o visor. En Debian/Ubuntu se instala con
 `curl -fsSL https://raw.githubusercontent.com/NubaraApp/nubara-talk/main/scripts/install-linux.sh | bash`.
 Ver [docs/LINUX.md](docs/LINUX.md).
