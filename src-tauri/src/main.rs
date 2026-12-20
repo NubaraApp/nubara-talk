@@ -213,6 +213,12 @@ fn main() {
     let root = project_root();
 
     let app = tauri::Builder::default()
+        // Una sola Nubara: abrirla otra vez (el ícono anclado del dock en Linux, el
+        // acceso directo en Windows) trae la ventana de la que ya corre y la copia nueva
+        // se cierra. Va primero para que la copia nueva no llegue a arrancar un sidecar.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            show_main(app);
+        }))
         .manage(Sidecar(Mutex::new(None)))
         .manage(TrayHidden(Mutex::new(None)))
         .invoke_handler(tauri::generate_handler![tray_open, tray_hide, tray_quit])
@@ -290,6 +296,13 @@ fn main() {
         .expect("no se pudo construir la app");
 
     app.run(|handle, event| {
+        // En macOS abrir la app que ya corre (Dock, Finder, Spotlight) no lanza otra:
+        // llega como Reopen. Sin ventana visible, se muestra.
+        #[cfg(target_os = "macos")]
+        if let RunEvent::Reopen { has_visible_windows: false, .. } = event {
+            show_main(handle);
+            return;
+        }
         if let RunEvent::Exit = event {
             if let Some(mut child) = handle.state::<Sidecar>().0.lock().unwrap().take() {
                 drop(child.stdin.take());
