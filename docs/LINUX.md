@@ -17,6 +17,35 @@ no usa el Python del sistema. Por eso pesa ~1 GB instalado.
 
 ## Instalar
 
+### Con un comando (Debian / Ubuntu)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/NubaraApp/nubara-talk/main/scripts/install-linux.sh | bash
+```
+
+El [instalador](../scripts/install-linux.sh):
+
+1. instala `gh` (GitHub CLI) si falta y te pide iniciar sesión en GitHub la primera vez
+   (abre el navegador con un código): el `.deb` sale del artefacto del último build verde,
+   que GitHub sólo entrega con sesión iniciada;
+2. baja e instala el `.deb`, con `parec` y `libportaudio2`;
+3. comprueba que el audio del sistema se puede grabar y avisa si la sesión es Wayland;
+4. pregunta si instalar Tailscale y activar el servidor SSH, y si abrir el puerto 8776 en
+   `ufw` cuando está activo.
+
+Para usar el equipo como visor, pásale el `pair.json` del anfitrión (lo copia a
+`viewer.json` con permisos sólo para tu usuario):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/NubaraApp/nubara-talk/main/scripts/install-linux.sh | bash -s -- --viewer ~/pair.json
+```
+
+Otras opciones: `--deb ARCHIVO` (instala un `.deb` que ya tengas), `--tailscale` y `--ssh`
+(sin preguntar), `--yes` (no a todo lo opcional). Volver a correrlo con Nubara Talk ya
+instalado pregunta antes de bajar otra versión.
+
+### A mano
+
 Bajá el `.deb` o el AppImage del artefacto **Nubara-Talk-Linux-x64** del workflow
 [Linux app](../.github/workflows/linux.yml) (pestaña Actions del repo).
 
