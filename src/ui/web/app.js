@@ -9,6 +9,7 @@ import { createSocket } from "./lib/socket.js";
 import { createTranscript } from "./components/transcript.js";
 import { createComposer } from "./components/composer.js";
 import { createAnswersPanel } from "./components/answers-panel.js";
+import { createAnswersZoom } from "./components/answers-zoom.js";
 import { createMeetingsScreen } from "./components/meetings.js";
 import { createSearchPanel } from "./components/search-panel.js";
 import { createSettings } from "./components/settings.js";
@@ -145,6 +146,13 @@ const answers = createAnswersPanel({
   filters: el("answers-filters"),
   emptyHint: el("answers-empty"),
   onAsk: askKeys,
+});
+
+createAnswersZoom({
+  target: el("answers"),
+  smaller: el("answers-zoom-out"),
+  larger: el("answers-zoom-in"),
+  reset: el("answers-zoom-reset"),
 });
 
 const meetings = createMeetingsScreen({

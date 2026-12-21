@@ -227,7 +227,14 @@
       </details>
 
       <section class="card" data-variant="plain">
-        <h2 class="card-title">Respuestas <span id="answers-count" class="text-muted"></span></h2>
+        <div class="answers-head">
+          <h2 class="card-title">Respuestas <span id="answers-count" class="text-muted"></span></h2>
+          <div class="answers-zoom" role="group" aria-label="Tamaño de letra de las respuestas">
+            <button id="answers-zoom-out" class="btn" data-variant="ghost" data-size="xs" title="Letra más chica">A−</button>
+            <button id="answers-zoom-reset" class="btn" data-variant="ghost" data-size="xs" title="Volver al tamaño normal">100 %</button>
+            <button id="answers-zoom-in" class="btn" data-variant="ghost" data-size="xs" title="Letra más grande">A+</button>
+          </div>
+        </div>
         <div id="answers-filters" class="answers-filters"></div>
         <div id="answers" class="answers"></div>
         <p id="answers-empty" class="text-muted">Pasá el mouse por una frase y elegí una acción,

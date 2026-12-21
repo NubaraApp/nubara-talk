@@ -1,5 +1,18 @@
 /* Panel de respuestas: una pregunta por grupo, y dentro la corta y su ampliación. */
 
+/* Título del panel con el control de tamaño de letra a la derecha. */
+.answers-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 9px;
+}
+
+.answers-head .card-title { margin: 0; }
+.answers-zoom { display: flex; gap: 2px; }
+.answers-zoom .btn { min-width: 30px; font-variant-numeric: tabular-nums; }
+
 /* Filtro por etiqueta. Aparece recién con dos familias distintas: con una sola, filtrar
    no lleva a ninguna parte. */
 .answers-filters {
@@ -38,6 +51,7 @@
 .answers:empty { display: none; }
 
 .answer-group {
+  zoom: var(--answers-zoom, 1);
   /* `.answers` es un flex column con max-height: sin esto los grupos se encogen para
      entrar en la caja en vez de desbordarla, el `overflow: hidden` recorta el texto y
      el panel nunca llega a scrollear. */
