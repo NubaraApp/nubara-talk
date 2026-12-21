@@ -110,7 +110,9 @@ if [ "$update" = yes ]; then
   ok "$(basename "$deb")"
   say "Instalando Nubara Talk"
   # apt instala también las dependencias que declara el paquete (parec, libportaudio2).
-  sudo apt-get install -y -q "$deb"
+  # --reinstall: todos los builds dicen 0.1.0, y sin esto apt da por "ya instalada" la
+  # versión vieja y no reemplaza nada.
+  sudo apt-get install -y -q --reinstall "$deb"
   package=$(dpkg-deb -f "$deb" Package)
 fi
 python=$(dpkg -L "$package" | grep '/sidecar/python/bin/python3$')
