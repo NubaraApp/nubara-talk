@@ -3,6 +3,8 @@
   flex: none;
   display: flex;
   align-items: center;
+  /* Con la ventana angosta los botones de la reunión no entran en un renglón. */
+  flex-wrap: wrap;
   gap: 9px;
   min-height: 62px;
   padding: 10px 20px;

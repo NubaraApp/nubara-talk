@@ -1255,3 +1255,30 @@ notarizarla; con eso el requisito pasa a ser el del certificado.
 
 **Al cambiar de firma** el permiso viejo no aplica: `tccutil reset ScreenCapture
 com.nubara-talk.app`, abrir la app, compartir y concederlo de nuevo. Una sola vez.
+
+## ADR-058 — Se elige qué monitor o ventana se captura
+
+**Problema:** Explicar pantalla (ADR-055) y Compartir pantalla (ADR-052) capturaban
+siempre el monitor principal. Con varios monitores, lo que importa suele estar en otro.
+
+**Decisión:** un botón **Pantalla: …** en la barra del anfitrión, también sin reunión
+abierta, abre un selector con miniaturas: monitores, ventanas de navegador y otras
+ventanas. La elección vale para las dos funciones. Vive en el sidecar, así que el pedido
+de un visor usa la misma. El visor no puede listarla ni cambiarla, y no recibe el título
+de la ventana elegida.
+
+**Cómo se reconoce cada cosa:** un monitor, por su lugar y tamaño en el escritorio: el
+orden en que el sistema los lista cambia. Se guarda en `pantalla.json`, junto a la base.
+Una ventana, por su id de CoreGraphics y el nombre de su app; no se guarda, porque el id
+no vale después de cerrarla. Al reiniciar se vuelve al último monitor elegido.
+
+**Nunca se cambia por otra:** si se cerró la ventana o se desconectó el monitor, el pedido
+falla con `sin_fuente` y se abre el selector. Capturar otra pantalla sería mostrar algo que
+nadie eligió. Al cambiar de fuente mientras se comparte se descarta el último cuadro.
+
+**Pestañas:** el sistema sólo conoce ventanas. Una ventana de navegador aparece con el
+título de su pestaña activa, y se captura la que esté al frente. Una pestaña de fondo no se
+dibuja, así que no se puede capturar; para fijar una se la separa en su propia ventana.
+
+**Fuera de alcance:** ventanas en Windows y Linux (ahí se eligen monitores), y las que
+están minimizadas o en otro Space al abrir el selector.

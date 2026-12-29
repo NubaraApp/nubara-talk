@@ -264,7 +264,8 @@ Contesta en dos tiempos, como **Responder**:
 
 En el cuadro de instrucciones podés fijar el lenguaje ("contestá en TypeScript").
 
-- **Desde el visor** aparece sólo mientras el anfitrión comparte la pantalla. El visor
+- **Desde el visor** funciona sólo mientras el anfitrión comparte la pantalla; si no, el
+  botón avisa qué falta. Aparece con una reunión abierta. El visor
   manda el pedido y la Mac captura, consulta a su modelo y devuelve la respuesta a las
   dos ventanas. El PC del visor no necesita un modelo propio.
 - **Sólo modelos locales con visión.** La captura nunca sale del anfitrión: se le manda a
@@ -273,6 +274,19 @@ En el cuadro de instrucciones podés fijar el lenguaje ("contestá en TypeScript
 - **La captura no se guarda.** Queda la respuesta, como cualquier otra.
 - **macOS:** usa el mismo permiso de **Grabación de pantalla y audio** que compartir la
   pantalla.
+
+## Elegir qué pantalla se usa
+
+El botón **Pantalla: …** del anfitrión, arriba a la derecha, muestra los monitores y las
+ventanas abiertas con una miniatura. Se puede elegir antes de empezar la reunión, y vale
+para **Explicar pantalla** y para **Compartir pantalla**. Ver ADR-058.
+
+- El monitor elegido se recuerda al reiniciar la app; una ventana, no.
+- Una ventana se captura entera aunque otra la tape. Sólo en macOS: en Windows y Linux se
+  eligen monitores.
+- Una ventana de navegador aparece con el título de su pestaña activa y se captura la que
+  esté al frente. Para fijar una pestaña, separala en su propia ventana.
+- Si la ventana se cierra o el monitor se desconecta, la app avisa y pide elegir de nuevo.
 
 ## Compartir la pantalla
 
@@ -296,7 +310,7 @@ vez de mandar una pantalla vacía.
 avisa que no puede: cerrá sesión y entrá con "Ubuntu en Xorg" o el equivalente X11 de tu
 escritorio. Ver ADR-053.
 
-Se comparte sólo el monitor principal. El visor no puede prender la captura: sólo el
+Se comparte lo elegido en **Pantalla: …** (si no, el monitor principal). El visor no puede prender la captura: sólo el
 anfitrión. Al cerrar la app del anfitrión se deja de compartir.
 
 ## 9. Revocar o desactivar

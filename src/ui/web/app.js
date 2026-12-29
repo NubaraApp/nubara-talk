@@ -18,6 +18,7 @@ import { createInstructions } from "./components/instructions.js";
 import { createSplitter } from "./components/splitter.js";
 import { createWorkspaceSections } from "./components/workspace-sections.js";
 import { createScreen } from "./components/screen.js";
+import { createSourcePicker } from "./components/source-picker.js";
 import { setDotState } from "./components/ui/status-dot.js";
 import { toast } from "./components/ui/toast.js";
 import { minutes } from "./lib/format.js";
@@ -84,6 +85,16 @@ const screen = createScreen({
   send: (message) => socket.send(message),
   notify: (message) => toast(message),
   onAsk: () => askScreen(),
+});
+
+// Qué monitor o ventana se captura. Se puede elegir sin una reunión abierta. Ver ADR-058.
+const sourcePicker = createSourcePicker({
+  button: el("pick-source"),
+  label: el("pick-source-label"),
+  dialog: el("source-dialog"),
+  body: el("source-body"),
+  refresh: el("source-refresh"),
+  send: (message) => socket.send(message),
 });
 
 const settings = createSettings({
@@ -225,6 +236,8 @@ function askScreen() {
   if (!template) return toast("No hay ninguna plantilla para la pantalla.");
   const session = currentSession();
   if (!session) return toast("Abrí una reunión antes de pedirle que mire la pantalla.");
+  const problem = screen.askProblem();
+  if (problem) return toast(problem);
   const pregunta = composer.takeText();
   const req = nextReq();
   answers.queue({ req, template: template.id, pregunta, fragmento: "Pantalla y lo último que se dijo", keys: [] });
@@ -329,6 +342,8 @@ socket
   })
   .on("state", onState)
   .on("screen", (msg) => screen.onScreen(msg))
+  .on("screen_sources", (msg) => sourcePicker.setSources(msg))
+  .on("screen_source", (msg) => sourcePicker.setCurrent(msg.source))
   .onBinary((blob) => screen.onFrame(blob))
   .on("answer_saved", (msg) => {
     if (state.lan && forCurrent(msg)) socket.send({ type: "answers", session_id: msg.session_id });
@@ -390,6 +405,8 @@ socket
     // Sin ningún modelo listo no alcanza con avisar: el panel es donde se baja el que
     // falta, se prende el servidor o se conecta otro. Se abre solo.
     if (msg.code === "sin_modelo" || msg.code === "sin_clave") modelos.open();
+    // Se cerró la ventana elegida o se desconectó el monitor: se elige otra ahí mismo.
+    if (msg.code === "sin_fuente") sourcePicker.open();
   });
 
 function onPrompts(msg) {
@@ -437,6 +454,7 @@ function onState(msg) {
   state.sessionId = msg.session_id;
   state.backend = msg.backend || state.backend;
   screen.onState(msg);
+  if (msg.source) sourcePicker.setCurrent(msg.source);
   // La reunión que arranca es la que se pasa a ver, y con eso se limpia lo que hubiera
   // quedado de la anterior mientras se cargaban los modelos y se abría el micrófono.
   if (state.running) {

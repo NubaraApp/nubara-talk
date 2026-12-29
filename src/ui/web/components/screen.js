@@ -45,10 +45,9 @@ export function createScreen({ shareButton, viewButton, askButton, panel, image,
     shareButton.setAttribute("aria-pressed", String(sharing));
 
     viewButton.classList.toggle("hidden", !viewer || !sharing);
-    // El visor sólo puede pedir que el modelo mire la pantalla mientras el anfitrión la
-    // comparte: el sidecar lo rechaza igual, pero el botón no tiene que invitar a eso.
-    // Ver ADR-055.
-    askButton.classList.toggle("hidden", !canAsk || (viewer && !sharing));
+    // En el visor se ve aunque el anfitrión no comparta: escondido parecía una versión
+    // vieja de la app. Al apretarlo, `askProblem` dice qué falta. Ver ADR-055.
+    askButton.classList.toggle("hidden", !canAsk);
     if (!viewer) return void panel.classList.add("hidden");
     if (sharing && !userClosed) panel.classList.remove("hidden");
     if (!sharing) {
@@ -67,6 +66,13 @@ export function createScreen({ shareButton, viewButton, askButton, panel, image,
   }
 
   return {
+    /** Por qué no se puede pedir que el modelo mire la pantalla, o "" si se puede. El
+     *  sidecar lo rechaza igual; acá se avisa antes de vaciar la pregunta escrita. */
+    askProblem() {
+      return viewer && !sharing
+        ? "El anfitrión no está compartiendo la pantalla. Pedile que apriete «Compartir pantalla» en su equipo y probá de nuevo."
+        : "";
+    },
     /** Si el catálogo trae una plantilla que mira la pantalla. */
     setAskAvailable(available) {
       canAsk = Boolean(available);

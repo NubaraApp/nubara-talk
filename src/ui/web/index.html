@@ -102,6 +102,8 @@
             title="Elige lo último que se dijo y pide una respuesta">Responder al último</button>
     <button id="summarize" class="btn" data-variant="ghost" data-only-meeting
             title="Manda la conversación entera al LLM y arma un resumen detallado. Para el final.">Resumen</button>
+    <button id="pick-source" class="btn source-button hidden" data-variant="ghost" type="button"
+            title="Elegir qué monitor o ventana se usa en Explicar pantalla y en Compartir pantalla"><span id="pick-source-label" class="truncate"></span></button>
     <button id="share-screen" class="btn hidden" data-variant="ghost" type="button" aria-pressed="false"
             title="Manda tu pantalla al visor LAN, una o dos imágenes por segundo. Sólo la ve el equipo enlazado.">Compartir pantalla</button>
     <button id="view-screen" class="btn hidden" data-variant="ghost" type="button"
@@ -263,6 +265,16 @@
       <button class="btn" data-variant="ghost" data-size="sm" value="cerrar">Cerrar</button>
     </form>
     <div id="models-body" class="modal-body"></div>
+  </dialog>
+
+  <dialog id="source-dialog" class="modal source-modal" aria-labelledby="source-title">
+    <form method="dialog" class="modal-head">
+      <h2 id="source-title">¿Qué pantalla uso?</h2>
+      <span class="spacer"></span>
+      <button id="source-refresh" class="btn" data-variant="ghost" data-size="sm" type="button">Actualizar</button>
+      <button class="btn" data-variant="ghost" data-size="sm" value="cerrar">Cerrar</button>
+    </form>
+    <div id="source-body" class="modal-body" aria-live="polite"></div>
   </dialog>
 
   <script type="module" src="app.js"></script>

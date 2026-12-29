@@ -349,7 +349,7 @@ def fake_screen(monkeypatch: pytest.MonkeyPatch):
         return (64, 36), Image.new("RGB", (64, 36), (value, 0, 0)).tobytes("raw", "BGRX")
 
     real = server.ScreenShare
-    monkeypatch.setattr(server, "ScreenShare", lambda on_frame, on_error: real(on_frame, on_error, fps=20, grab=grab))
+    monkeypatch.setattr(server, "ScreenShare", lambda on_frame, on_error, source=None: real(on_frame, on_error, fps=20, grab=grab))
     monkeypatch.setattr(server, "screen_blocker", lambda: None)
 
 
@@ -423,8 +423,8 @@ def test_ventana_local_no_recibe_frames(hub: Hub, pairing: dict) -> None:
         hub.bind(asyncio.get_running_loop())
         hub._clients |= {local, remote}
         hub._screen = object()  # compartiendo
-        hub._push_frame(b"\xff\xd8uno")
-        hub._push_frame(b"\xff\xd8dos")
+        hub._push_frame(hub._screen, b"\xff\xd8uno")
+        hub._push_frame(hub._screen, b"\xff\xd8dos")
         assert local._frame is None
         # El visor lento se queda sólo con el último: no hay cola de JPEG.
         assert remote._frame == b"\xff\xd8dos"
@@ -655,7 +655,7 @@ def vision_llm(hub: Hub, monkeypatch: pytest.MonkeyPatch) -> list[dict]:
             on_chunk("En pantalla ")
         return "En pantalla hay una planilla."
 
-    monkeypatch.setattr(server, "grab_still", lambda: b"JPEG-DE-PRUEBA")
+    monkeypatch.setattr(server, "grab_still", lambda source=None: b"JPEG-DE-PRUEBA")
     monkeypatch.setattr(bridge, "available", lambda spec: True)
     monkeypatch.setattr(providers, "ve_imagenes", lambda spec: spec.tipo == "ollama")
     monkeypatch.setattr(providers, "run", fake_run)
@@ -813,7 +813,7 @@ def test_sin_pantallas_usa_el_ultimo_cuadro_compartido(
     """Mientras macOS reconfigura las pantallas, mss puede no dar ninguna."""
     from src.ui import server
 
-    def sin_pantallas() -> bytes:
+    def sin_pantallas(source=None) -> bytes:
         raise RuntimeError("Region has zero or negative size")
 
     monkeypatch.setattr(server, "grab_still", sin_pantallas)

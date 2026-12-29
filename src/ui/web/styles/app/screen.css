@@ -61,3 +61,54 @@
   font-size: 13px;
   text-align: center;
 }
+
+/* Selector de qué se captura. Ver ADR-058. */
+.source-button { min-width: 110px; max-width: 220px; }
+
+.source-modal { width: min(920px, 94vw); }
+.source-modal .modal-head .spacer { flex: 1; }
+
+.source-group { margin: 16px 0 8px; font-size: 12px; font-weight: 600; }
+.source-group:first-child { margin-top: 0; }
+.source-hint { margin: 0 0 8px; color: var(--muted-foreground); font-size: 12px; }
+
+.source-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 10px;
+}
+
+.source-card {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--canvas);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.source-card:hover { border-color: var(--border-strong); }
+.source-card:focus-visible { outline: 2px solid var(--ring, currentColor); outline-offset: 2px; }
+.source-card[aria-pressed="true"] { border-color: currentColor; box-shadow: inset 0 0 0 1px currentColor; }
+
+.source-thumb {
+  display: grid;
+  place-items: center;
+  height: 120px;
+  margin-bottom: 6px;
+  border-radius: 6px;
+  background: #111;
+  color: #bbb;
+  font-size: 12px;
+  overflow: hidden;
+}
+
+.source-thumb img { display: block; max-width: 100%; max-height: 120px; object-fit: contain; }
+.source-card b { font-size: 13px; }
+.source-card small { color: var(--muted-foreground); font-size: 11px; }

@@ -273,7 +273,8 @@ El anfitrión también puede compartir su pantalla con el visor (una o dos imág
 segundo, sólo cuando cambia): botón **Compartir pantalla**. Ver
 [docs/SETUP_LAN.md](docs/SETUP_LAN.md#compartir-la-pantalla). Con **Explicar pantalla**,
 el modelo local del anfitrión mira la pantalla y lo último que se dijo, y contesta en las
-dos ventanas; la captura no sale del anfitrión. Ver
+dos ventanas; la captura no sale del anfitrión. El botón **Pantalla: …** elige qué monitor
+o ventana se usa, también antes de empezar la reunión. Ver
 [docs/SETUP_LAN.md](docs/SETUP_LAN.md#que-el-modelo-mire-la-pantalla).
 
 ¿Equipos en redes distintas? Instala Tailscale en los dos y usa la IP `100.x.y.z` del

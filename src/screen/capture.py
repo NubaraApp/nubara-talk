@@ -16,6 +16,8 @@ import threading
 import time
 from collections.abc import Callable
 
+from src.screen.sources import Source, SourceGone, find_monitor, grab_window
+
 log = logging.getLogger(__name__)
 
 FPS = 2.0
@@ -106,7 +108,9 @@ class ScreenShare:
         fps: float = FPS,
         monitor: int = 1,
         grab: Callable[[], tuple[tuple[int, int], bytes]] | None = None,
+        source: Source | None = None,
     ) -> None:
+        self._source = source
         self._on_frame = on_frame
         self._on_error = on_error
         self._interval = 1.0 / fps
@@ -135,12 +139,21 @@ class ScreenShare:
     def _grabber(self) -> tuple[Callable[[], tuple[tuple[int, int], bytes]], Callable[[], None]]:
         if self._grab is not None:
             return self._grab, lambda: None
+        source = self._source
+        if source is not None and source.tipo == "ventana":
+            return lambda: grab_window(source), lambda: None
         import mss
 
         screen = mss.MSS()
         monitors = screen.monitors
         # monitors[0] es el lienzo de todos juntos; 1 en adelante, cada pantalla.
-        area = pick_monitor(monitors, self._monitor)
+        if source is not None:
+            area = find_monitor(monitors, source)
+            if area is None:
+                screen.close()
+                raise SourceGone(monitor_gone(source))
+        else:
+            area = pick_monitor(monitors, self._monitor)
         if area is None:
             raise RuntimeError("no hay ninguna pantalla para capturar")
 
@@ -202,6 +215,10 @@ def pick_monitor(monitors: list, monitor: int) -> dict | None:
     return None
 
 
+def monitor_gone(source: Source) -> str:
+    return f"{source.nombre or 'El monitor elegido'} ya no está conectado. Elegí otra pantalla o ventana."
+
+
 # Una lista de pantallas vacía dura lo que tarda macOS en reconfigurarlas.
 STILL_RETRIES = 8
 STILL_RETRY_S = 0.25
@@ -210,21 +227,33 @@ STILL_RETRY_S = 0.25
 def grab_still(
     monitor: int = 1,
     grab: Callable[[], tuple[tuple[int, int], bytes]] | None = None,
+    source: Source | None = None,
 ) -> bytes:
-    """Un JPEG de la pantalla entera, ahora. Levanta si no se puede capturar."""
+    """Un JPEG de la fuente elegida, ahora; sin fuente, de la pantalla `monitor`.
+
+    Levanta si no se puede capturar. Una fuente elegida nunca se cambia por otra: sería
+    mostrarle al modelo algo que nadie eligió. Ver ADR-058.
+    """
     problem = screen_blocker()
     if problem:
         raise RuntimeError(problem)
-    if grab is None:
+    if grab is None and source is not None and source.tipo == "ventana":
+        size, bgra = grab_window(source)
+    elif grab is None:
         import mss
 
         area = None
         for attempt in range(STILL_RETRIES):
             with mss.MSS() as screen:
                 monitors = screen.monitors
-                area = pick_monitor(monitors, monitor)
+                if source is not None:
+                    area = find_monitor(monitors, source)
+                    if area is None and attempt == STILL_RETRIES - 1 and len(monitors) > 1:
+                        raise SourceGone(monitor_gone(source))
+                else:
+                    area = pick_monitor(monitors, monitor)
                 # La pantalla pedida puede haberse ido; otra sirve recién al último intento.
-                if area is not None and attempt < STILL_RETRIES - 1 and not (
+                if source is None and area is not None and attempt < STILL_RETRIES - 1 and not (
                     0 < monitor < len(monitors) and area is monitors[monitor]
                 ):
                     area = None

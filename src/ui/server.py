@@ -33,6 +33,7 @@ from src.llm.paths import ensure_path
 from src.llm.prompts import Config as PromptConfig
 from src.llm.prompts import load as load_prompts
 from src.screen.capture import ScreenShare, grab_still, screen_blocker
+from src.screen.sources import Source, SourceGone, list_sources
 from src.store.db import (
     DEFAULT_DB_PATH,
     answers_for_session,
@@ -342,6 +343,12 @@ class Hub:
         self.lan_host = False
         self._screen: ScreenShare | None = None
         self._screen_frame: bytes | None = None
+        self._screen_lock = threading.RLock()
+        # Qué se captura, para el modelo y para el visor. None es el monitor principal.
+        # Las opciones son las del último listado: sólo se elige algo de ahí. Ver ADR-058.
+        self._source_path = Path(db).parent / "pantalla.json"
+        self._screen_source: Source | None = self._load_source()
+        self._screen_options: dict[str, Source] = {}
         self._outbox: asyncio.Queue[tuple[str, str]] = asyncio.Queue()
         # Un solo pedido pesado por vez. Los mensajes se atienden en paralelo para que
         # "parar" no se quede esperando a un resumen, pero el LLM y la base siguen
@@ -407,6 +414,10 @@ class Hub:
 
     def set_screen_share(self, on: bool) -> None:
         """Prende o apaga el envío de la pantalla a los visores. Bloquea: va en un hilo."""
+        with self._screen_lock:
+            self._set_screen_share(on)
+
+    def _set_screen_share(self, on: bool) -> None:
         if on and not self.screen_sharing:
             if not self.lan_host:
                 raise RuntimeError(
@@ -415,28 +426,97 @@ class Hub:
             problem = screen_blocker()
             if problem:
                 raise RuntimeError(problem)
-            self._screen = ScreenShare(self._frame_from_thread, self._screen_failed)
-            self._screen.start()
+            self._start_share()
         elif not on and self._screen is not None:
             self._screen.stop()
             self._screen = None
             self._screen_frame = None
         self.emit("screen", sharing=self.screen_sharing)
 
-    def _frame_from_thread(self, jpeg: bytes) -> None:
-        if self._loop is not None:
-            self._loop.call_soon_threadsafe(self._push_frame, jpeg)
+    def _start_share(self) -> None:
+        # Cada captura entrega con su propia identidad: un cuadro o un error que llega
+        # tarde de la fuente anterior no puede colarse en la nueva.
+        share = ScreenShare(
+            lambda jpeg: self._frame_from_thread(share, jpeg),
+            lambda message: self._screen_failed(share, message),
+            source=self._screen_source,
+        )
+        self._screen = share
+        share.start()
 
-    def _push_frame(self, jpeg: bytes) -> None:
-        if self._screen is None:
-            return  # llegó tarde, después de apagar
+    # Qué se captura (ADR-058).
+
+    def _load_source(self) -> Source | None:
+        try:
+            saved = json.loads(self._source_path.read_text(encoding="utf-8"))
+            valor = tuple(int(n) for n in saved["valor"])
+            return Source("monitor", valor, str(saved["nombre"])) if len(valor) == 4 else None
+        except FileNotFoundError:
+            return None
+        except (OSError, ValueError, KeyError, TypeError):
+            log.warning("no se pudo leer %s; se usa el monitor principal", self._source_path)
+            return None
+
+    def screen_source(self) -> dict[str, str]:
+        if self._screen_source is not None:
+            return self._screen_source.public()
+        return {"id": "", "tipo": "monitor", "nombre": "Monitor principal", "app": ""}
+
+    def screen_sources(self) -> dict[str, Any]:
+        """Lo que se puede elegir, con miniaturas. Bloquea: va en un hilo."""
+        problem = screen_blocker()
+        if problem:
+            raise RuntimeError(problem)
+        rows = list_sources()
+        self._screen_options = {
+            row["id"]: Source(
+                row["tipo"], tuple(int(n) for n in row["id"].split(":", 1)[1].split(",")),
+                row["nombre"], row["app"],
+            )
+            for row in rows
+        }
+        return {"rows": rows, "source": self.screen_source()}
+
+    def set_screen_source(self, source_id: str) -> None:
+        """Cambia qué se captura. Si se está compartiendo, el visor pasa a ver eso."""
+        source = self._screen_options.get(source_id)
+        if source is None:
+            raise SourceGone("Esa pantalla o ventana ya no está en la lista. Actualizala y elegí de nuevo.")
+        with self._screen_lock:
+            sharing = self.screen_sharing
+            if sharing and self._screen is not None:
+                self._screen.stop()
+            self._screen_source = source
+            self._screen_frame = None
+            if sharing:
+                self._start_share()
+        # Una ventana no se guarda: su id no significa nada después de cerrarla.
+        if source.tipo == "monitor":
+            try:
+                self._source_path.write_text(
+                    json.dumps({"valor": source.valor, "nombre": source.nombre}), encoding="utf-8"
+                )
+            except OSError:
+                log.warning("no se pudo guardar la pantalla elegida", exc_info=True)
+        # No está en SHARED_EVENTS: el título de una ventana no le llega al visor.
+        self.emit("screen_source", source=self.screen_source())
+
+    def _frame_from_thread(self, share: ScreenShare, jpeg: bytes) -> None:
+        if self._loop is not None:
+            self._loop.call_soon_threadsafe(self._push_frame, share, jpeg)
+
+    def _push_frame(self, share: ScreenShare, jpeg: bytes) -> None:
+        if self._screen is not share:
+            return  # llegó tarde, después de apagar o de cambiar de fuente
         self._screen_frame = jpeg
         for client in self._clients:
             if client.remote:
                 client.offer_frame(jpeg)
 
-    def _screen_failed(self, message: str) -> None:
+    def _screen_failed(self, share: ScreenShare, message: str) -> None:
         def failed() -> None:
+            if self._screen is not share:
+                return
             self._screen = None
             self._screen_frame = None
             self.emit("screen", sharing=False, error=message)
@@ -1145,7 +1225,9 @@ class Hub:
         (pasa mientras reconfigura las pantallas) y se está compartiendo, sirve el
         último cuadro de la transmisión: es la misma pantalla, con menos resolución."""
         try:
-            return grab_still()
+            return grab_still(source=self._screen_source)
+        except SourceGone:
+            raise  # lo elegido se cerró: un cuadro viejo sería contestar sobre otra cosa
         except Exception:
             frame = self._screen_frame
             if frame is None:
@@ -1346,7 +1428,8 @@ class Client:
 # Lo que se atiende al toque, sin hacer fila detrás de un pedido pesado. Son los
 # controles y las lecturas de la base: parar la captura no puede esperar a que termine
 # un resumen de varios minutos.
-LIVIANOS = {"start", "stop", "sessions", "transcript", "answers", "search", "screen_share"}
+LIVIANOS = {"start", "stop", "sessions", "transcript", "answers", "search", "screen_share",
+            "screen_sources", "screen_source"}
 
 # Pedidos al LLM que un visor puede tener en fila a la vez. Alcanza de sobra para una
 # persona; más es un visor roto o abusivo llenando la fila del anfitrión.
@@ -1382,6 +1465,8 @@ async def handle(hub: Hub, socket: ServerConnection, token: str | None = None) -
             "type": "state", "snapshot": True, "running": hub._running or hub._stopping,
             "session_id": hub._session_id, "backend": engine.backend_name if engine else "",
             "screen": hub.screen_sharing, "lan_host": hub.lan_host,
+            # Sólo a la ventana local: puede ser el título de una ventana.
+            **({} if remote else {"source": hub.screen_source()}),
         }))
         relay = asyncio.create_task(client.relay_events())
         if remote:
@@ -1468,6 +1553,17 @@ async def dispatch(hub: Hub, socket: Client, message: dict[str, Any]) -> None:
     if kind == "screen_share":
         # Sólo llega de la ventana local: el visor no puede pedirlo (VIEWER_REQUESTS).
         await asyncio.to_thread(hub.set_screen_share, bool(message.get("on")))
+        return
+    if kind == "screen_sources":
+        try:
+            found = await asyncio.to_thread(hub.screen_sources)
+        except Exception as exc:  # noqa: BLE001 — el motivo se lee en el selector
+            log.warning("no se pudieron listar las pantallas", exc_info=True)
+            found = {"rows": [], "error": str(exc)}
+        await socket.send(json.dumps({"type": "screen_sources", **found}))
+        return
+    if kind == "screen_source":
+        await asyncio.to_thread(hub.set_screen_source, str(message.get("id", "")))
         return
 
     if kind == "start":
